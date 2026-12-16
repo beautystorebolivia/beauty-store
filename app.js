@@ -999,7 +999,7 @@ async function loadPhoto(f) {
 let liveLoop = 0;
 const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 async function startLive() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Este navegador no permite la cámara en vivo. Usa “Tomar foto”.'); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { nativeCam(); return; }
   try {
     stopLive(); T.photo = null; T.lips = null; T.cheeks = [];
     const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false });
@@ -1010,6 +1010,7 @@ async function startLive() {
     toast(inFrame ? 'Aquí dentro de Claude el navegador bloquea la cámara en vivo. Usa “Tomar foto”; en la versión publicada (GitHub Pages) la cámara en vivo funciona.' : 'No pude abrir la cámara. Si abriste el enlace desde WhatsApp, Instagram o TikTok, ábrelo en Safari o Chrome y toca “Permitir”. También puedes usar “Tomar foto”.');
   }
 }
+function nativeCam() { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/*'; f.setAttribute('capture', 'user'); f.onchange = () => f.files[0] && loadPhoto(f.files[0]); f.click(); toast('Tómate una foto y luego toca tus labios o mejillas'); }
 function stopLive() { if (T.live) { T.live.getTracks().forEach(t => t.stop()); T.live = null; cancelAnimationFrame(liveLoop); const v = $('#tvid'); if (v) v.remove(); } }
 
 const NEWS = () => {
@@ -1026,7 +1027,7 @@ function aHome() {
 <a class="asearch" href="#app-tienda">${IC.shop}<span>Busca labiales, Centella, Dior…</span></a>
 <div class="stories">${BRANDS.map(b => { const fp = LIVE().find(q => q.brand === b.id); return `<a href="#app-marca-${b.id}"><span class="ring"><div style="background:${b.color}">${fp ? visual(fp) : esc(b.name[0])}</div></span>${esc(b.name.split(' ')[0])}</a>`; }).join('')}</div>
 <div class="scroll asnap" style="gap:10px">${banners.map(([id, i, t, s]) => `<a class="abanner" href="#app-p-${id}">${scene(PM[id], i, { nocap: true })}<span class="hlabel" style="top:auto;bottom:14px;font-size:15px">${esc(t)} · ${esc(s)}</span></a>`).join('')}</div>
-<div class="atiles"><a class="atile t1" href="#app-probar"><span>📷</span><b>Probador virtual</b><small>Tu foto o la cámara</small></a><a class="atile t2" href="#" data-act="teaser" data-v="quiz"><span>✨</span><b>Elegir con Bella</b><small>3 preguntas</small></a></div>
+<div class="atiles"><a class="atile t1" href="#app-probar" data-act="navcam"><span>📷</span><b>Probador virtual</b><small>Tu foto o la cámara</small></a><a class="atile t2" href="#" data-act="teaser" data-v="quiz"><span>✨</span><b>Elegir con Bella</b><small>3 preguntas</small></a></div>
 <div class="acats">${Object.entries(CATPIC).map(([c, id]) => `<a href="#app-tienda" data-act="gocat" data-v="${c}"><span>${ph(id)}</span>${c}</a>`).join('')}</div>
 <div class="ash"><h3>Lo más pedido</h3><a href="#app-tienda">Ver todo</a></div>${rail(POP.slice(0, 8).map(id => PM[id]).filter(visible))}
 <div class="ash"><h3>Nuevo en rhode</h3><a href="#app-marca-rhode">Ver marca</a></div>${rail(LIVE().filter(p => p.brand === 'rhode'))}
@@ -1104,7 +1105,7 @@ function appShell() {
 <div class="cta"><a class="btn light" href="#inicio">← Volver a la web</a></div><p class="sm" style="opacity:.7">Próximamente en Google Play y App Store.</p></div>
 <div class="phone"><div class="screen" id="screen"><div class="push" id="push"></div>${SS.get('bs_splash') ? '' : '<div class="splash"><b>Beauty <i>Store</i></b></div>'}
 <div class="ahead" id="ahead"></div><div class="abody" id="abody"></div>
-<nav class="anav" id="anav"><a href="#app" data-t="app">${IC.home}Inicio</a><a href="#app-tienda" data-t="app-tienda">${IC.shop}Tienda</a><a href="#app-probar" data-t="app-probar" class="mid">${IC.cam}Probar</a><a href="#app-favs" data-t="app-favs">${IC.heart}Favoritos</a><a href="#app-perfil" data-t="app-perfil">${IC.user}Perfil</a></nav></div></div></div>`;
+<nav class="anav" id="anav"><a href="#app" data-t="app">${IC.home}Inicio</a><a href="#app-tienda" data-t="app-tienda">${IC.shop}Tienda</a><a href="#app-probar" data-t="app-probar" class="mid" data-act="navcam">${IC.cam}Probar</a><a href="#app-favs" data-t="app-favs">${IC.heart}Favoritos</a><a href="#app-perfil" data-t="app-perfil">${IC.user}Perfil</a></nav></div></div></div>`;
 }
 const TABS = ['app', 'app-tienda', 'app-probar', 'app-favs', 'app-perfil'];
 
@@ -1270,6 +1271,7 @@ document.addEventListener('click', async e => {
     case 'chat': e.preventDefault(); $('#cteaser').classList.remove('show'); $('#chat').classList.toggle('open'); ctab($('#ctabs button.on')?.dataset.v || 'chat'); if ($('#chat').classList.contains('open')) setTimeout(() => $('#chatIn').focus({ preventScroll: true }), 50); break;
     case 'ask': ask(el.dataset.q); break;
     case 'back': history.length > 1 ? history.back() : (location.hash = '#app'); break;
+    case 'navcam': if (!T.live) startLive(); break;
     case 'tryp': { const p = PM[id]; T.mode = p.cat === 'Labios' ? 'Labios' : p.cat === 'Mejillas' ? 'Mejillas' : 'Base'; T.pid = id; T.i = i; } break;
     case 'tmode': T.mode = el.dataset.v; T.pid = ''; softRender(true); break;
     case 'tprod': T.pid = id; T.i = 0; softRender(true); break;
