@@ -196,7 +196,15 @@ ${sh.map((col, j) => `<rect x="${42 + (j % 2) * 62}" y="${122 + Math.floor(j / 2
 }
 const svgP = (p, i = 0, cls = '') => `<svg viewBox="0 0 200 240" class="${cls}" role="img" aria-label="${esc(p.name)}">${drawP(p, i)}</svg>`;
 const okImg = u => u && (String(u).startsWith('https://') || String(u).startsWith('/_blob/') || String(u).startsWith('data:image/') || /^img\/[a-z0-9-]+\.(jpg|png|webp)$/.test(String(u)));
-const imgFor = (p, i = 0) => { const o = OVR[p.id] || {}; const u = (o.imgs && o.imgs[i]) || o.img || p.img; return okImg(u) ? u : null; };
+/* fotos guardadas en tu hoja (bs:…): se piden una vez y quedan en memoria */
+const BSIMG = {}, BSWAIT = {};
+function bsImg(u) {
+  if (!u || !String(u).startsWith('bs:')) return u;
+  if (BSIMG[u]) return BSIMG[u];
+  if (!BSWAIT[u]) { BSWAIT[u] = 1; (async () => { try { const d = await jsonp({ a: 'archivo', key: u.slice(3), k: akey() }, 40000); if (d && d.ok && d.data) { BSIMG[u] = d.data; softRender(true); } } catch (e) {} setTimeout(() => { delete BSWAIT[u]; }, 30000); })(); }
+  return '';
+}
+const imgFor = (p, i = 0) => { const o = OVR[p.id] || {}; let u = (o.imgs && o.imgs[i]) || o.img; if (u && String(u).startsWith('bs:')) u = bsImg(u) || p.img; u = u || p.img; return okImg(u) ? u : null; };
 /* ---------- recolor: pinta el producto de la foto con el tono elegido ---------- */
 const RC = new Map(), RCP = new Map();
 const rgbHsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; let h = 0, s = 0; if (mx !== mn) { const d = mx - mn; s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; } return [h, s, l]; };
@@ -537,7 +545,7 @@ ${hasRes ? '<p class="note">Tu carrito tiene productos para reservar: puedes ade
 function vCheckout() {
   if (!cart.length) return vCart();
   const t = cartTotal(), pay = ck.pct === 50 ? Math.ceil(t / 2) : t, s = ck.step;
-  const qrSrc = CFG.qr && (CFG.qr.startsWith('/_blob/') || CFG.qr.startsWith('data:image/') || CFG.qr.startsWith('https://')) ? CFG.qr : 'qr.png';
+  const qrB = bsImg(CFG.qr), qrSrc = qrB && (qrB.startsWith('/_blob/') || qrB.startsWith('data:image/') || qrB.startsWith('https://')) ? qrB : 'qr.png';
   return `<div class="wrap"><div class="ck"><h1>Finalizar compra</h1><div class="prog">${[1, 2, 3].map(n => `<div class="${n <= s ? 'on' : ''}"></div>`).join('')}</div>
 ${s === 1 ? `<div class="box"><h3>1. Tus datos</h3><div class="fg">
 <label>Nombre completo<input data-ck="name" value="${esc(ck.name)}" autocomplete="name" placeholder="Ej. Ana Mamani"></label>
@@ -794,7 +802,7 @@ ${adminOrders === null && CFG.gsheet ? '<div class="ocards"><div class="ocard sk
 }
 function oCard(o) {
   const ph = String(o.phone || '').replace(/\D/g, '').replace(/^591/, '');
-  const pr = (o.proofs && o.proofs.length ? o.proofs : [proofSrc(o)]).filter(Boolean);
+  const pr = (o.proofs && o.proofs.length ? o.proofs : [proofSrc(o)]).map(bsImg).filter(Boolean);
   const need = +o.toPay || 0;
   const msg = `Hola ${String(o.name || '').split(' ')[0]}, te escribo de Beauty Store por tu pedido ${o.code}. `;
   return `<article class="ocard st-${norm(o.status || '').replace(/\s+/g, '-')}">
@@ -831,7 +839,7 @@ function aSettings() {
 <div class="full"><span class="sm" style="font-weight:700">Tu código QR de cobro</span><div style="display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap"><img src="${esc(qrSrc())}" alt="QR actual" style="width:110px;border-radius:12px;border:1px solid var(--line)"><label class="btn ghost" style="cursor:pointer">Cambiar QR<input type="file" accept="image/*" data-in="qrimg" hidden></label></div></div></div></div>
 <button class="btn" data-act="savecfg">Guardar ajustes</button>`;
 }
-const qrSrc = () => CFG.qr && /^(https:\/\/|data:image\/|\/_blob\/)/.test(CFG.qr) ? CFG.qr : 'qr.png';
+const qrSrc = () => { const q = bsImg(CFG.qr); return q && /^(https:\/\/|data:image\/|\/_blob\/)/.test(q) ? q : 'qr.png'; };
 const GS_CODE = k => `// Beauty Store Bolivia · servidor de pedidos (Google Apps Script)
 // Pegar en tu hoja: Extensiones > Apps Script. No compartas este código: tiene tu clave.
 const CLAVE = '${k}';
@@ -839,7 +847,7 @@ const COLS = ['Código','Fecha y hora','Nombre','Celular','Productos','Total Bs'
 
 function autorizar() {
   // Toca Ejecutar con esta función elegida y acepta los permisos (una sola vez).
-  hoja_(); carpeta_(); MailApp.getRemainingDailyQuota();
+  hoja_(); archivos_();
   Logger.log('Listo: permisos aceptados. Ya puedes implementar la nueva versión.');
 }
 function probar() { nuevo_({ code: 'BS-PRUEBA', ts: Date.now(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba' }); }
@@ -906,6 +914,11 @@ function doGet(e) {
       pedidos_().forEach(o => { if (want.indexOf(o.code) >= 0) { m[o.code] = o.status; pg[o.code] = [o.toPay, o.rest]; } });
       return salida_({ ok: true, estados: m, pagos: pg }, p.cb);
     }
+    if (p.a === 'archivo') {
+      const key = String(p.key || '');
+      if (key.indexOf('BS-') === 0) clave_(p.k);   // los comprobantes solo los ves tú
+      return salida_({ ok: true, data: leerArchivo_(key) }, p.cb);
+    }
     if (p.a === 'tienda') {
       const all = props_().getProperties(), ovr = {};
       Object.keys(all).forEach(k => { if (k.indexOf('ovr_') === 0) { try { ovr[k.slice(4)] = JSON.parse(all[k]); } catch (x) {} } });
@@ -940,15 +953,22 @@ function guardar_(key, v, foto) {
   if (v[foto] === null) delete v[foto];
   props_().setProperty(key, JSON.stringify(v));
 }
-function carpeta_() {
-  const it = DriveApp.getFoldersByName('Beauty Store');
-  return it.hasNext() ? it.next() : DriveApp.createFolder('Beauty Store');
+// Fotos (comprobantes, productos, QR) se guardan dentro de la misma hoja, en la pestaña "Archivos". Sin Drive.
+function archivos_() {
+  const ss = libro_(); let sh = ss.getSheetByName('Archivos');
+  if (!sh) { sh = ss.insertSheet('Archivos'); sh.appendRow(['Archivo', 'Parte', 'Datos']); }
+  return sh;
 }
 function archivo_(dataUrl, nombre) {
-  const m = String(dataUrl || '').match(/^data:(.+);base64,(.+)$/); if (!m) return '';
-  const f = carpeta_().createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], nombre));
-  f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  return 'https://drive.google.com/thumbnail?id=' + f.getId() + '&sz=w1200';
+  const s = String(dataUrl || ''); if (s.indexOf('data:image/') !== 0) return '';
+  const key = String(nombre).replace(/[^A-Za-z0-9_.-]/g, '') + '-' + Date.now(), sh = archivos_(), rows = [];
+  for (let i = 0; i * 45000 < s.length; i++) rows.push([key, i, s.slice(i * 45000, (i + 1) * 45000)]);
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 3).setValues(rows);
+  return 'bs:' + key;
+}
+function leerArchivo_(key) {
+  const sh = archivos_(), n = sh.getLastRow() - 1; if (n < 1) return '';
+  return sh.getRange(2, 1, n, 3).getValues().filter(r => r[0] === key).sort((a, b) => a[1] - b[1]).map(r => r[2]).join('');
 }
 function nuevo_(d) {
   const sh = hoja_();
@@ -959,10 +979,6 @@ function nuevo_(d) {
   const items = (d.items || []).map(i => i.qty + 'x ' + i.name + ' (' + i.opt + ')').join(', ');
   sh.appendRow([d.code, new Date(d.ts), d.name, "'" + d.phone, items, d.total, d.pct == 50 ? 'Reserva 50%' : 'Compra 100%', d.toPay, d.rest,
     'Ver comprobante', links.join(' '), 'Por verificar', d.src || '', d.note || '', JSON.stringify(d)]);
-  try {
-    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Nuevo pedido ' + d.code + ' · ' + d.name,
-      d.name + ' (' + d.phone + ') · ' + (d.pct == 50 ? 'Reserva 50%' : 'Compra 100%') + ' · pagó Bs ' + d.toPay + '\\n' + items + '\\nComprobante: ' + links.join(' '));
-  } catch (x) {}
 }
 function estado_(code, s) {
   const sh = hoja_(), n = sh.getLastRow() - 1; if (n < 1) return;
