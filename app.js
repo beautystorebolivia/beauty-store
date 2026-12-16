@@ -301,7 +301,7 @@ const socLinks = b => [['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['faceb
 let inApp = false;
 const L = h => '#' + (inApp ? (h === 'inicio' ? 'app' : 'app-' + h) : h);
 const st = { sel: {}, qty: 1, tab: 'desc', pv: 'foto', hshade: 0, f: { q: '', brand: '', cat: '', sort: 'pop' }, atab: 'pedidos', aq: '', abrand: '' };
-let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], declared: '' };
+let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], override: false };
 
 /* ============ componentes ============ */
 function card(p) {
@@ -382,7 +382,7 @@ function vHome() {
 <div class="shead"><div><span class="kicker">Así compras</span><h2>Cuatro pasos y listo</h2></div></div>
 <div class="chap">
 <div class="chapvis"><div class="cphone"><div class="pscr">
-<div class="pst on" data-s="0">${ph('rare-soft-pinch-mini', 'pimg')}<div class="pcap"><b>Soft Pinch Mini</b><span>${fmt(minPrice(PM['rare-soft-pinch-mini']))}</span></div><div class="pdots">${PM['rare-soft-pinch-mini'].opts.slice(0, 5).map(o => `<i style="background:${o.hex}"></i>`).join('')}</div></div>
+<div class="payst on" data-s="0">${ph('rare-soft-pinch-mini', 'pimg')}<div class="pcap"><b>Soft Pinch Mini</b><span>${fmt(minPrice(PM['rare-soft-pinch-mini']))}</span></div><div class="pdots">${PM['rare-soft-pinch-mini'].opts.slice(0, 5).map(o => `<i style="background:${o.hex}"></i>`).join('')}</div></div>
 <div class="pst" data-s="1"><div class="pcart">${['rare-soft-pinch-mini', 'dior-rouge', 'rhode-pocket-blush'].map(id => `<div>${ph(id)}<span>${esc(PM[id].name)}</span><b>${fmt(minPrice(PM[id]))}</b></div>`).join('')}<div class="ptot"><span>Total</span><b>${fmt(minPrice(PM['rare-soft-pinch-mini']) + minPrice(PM['dior-rouge']) + minPrice(PM['rhode-pocket-blush']))}</b></div></div></div>
 <div class="pst" data-s="2"><div class="pqr"><div class="qrbox"><i></i></div><b>Escanea y paga</b><span>100% o 50% de reserva</span><div class="upl">Comprobante subido ✓</div></div></div>
 <div class="pst" data-s="3"><div class="pwa"><div class="b1">Hola, tu pago está confirmado 💕 ¿A qué ciudad te lo enviamos?</div><div class="b2">A Cochabamba, por favor</div><div class="b1">¡Perfecto! Te paso los datos del envío.</div></div></div>
@@ -552,7 +552,7 @@ ${s === 2 ? `<div class="box"><h3>2. ¿Cuánto quieres pagar hoy?</h3><div class
 ${s === 3 ? `<div class="box"><h3>3. Paga con QR</h3><div class="qrw"><img src="${esc(qrSrc)}" alt="Código QR de cobro de Beauty Store">
 <div><p class="mut sm" style="margin:0">Monto a pagar ${ck.pct === 50 ? '(50% de reserva)' : '(100%)'}</p><p class="topay">${fmt(pay)}</p>
 <ol class="sm" style="padding-left:18px;margin:10px 0"><li>Abre la app de tu banco y escanea el QR.</li><li>Escribe el monto exacto: <b>${fmt(pay)}</b>.</li><li>En la glosa pon tu nombre.</li><li>Sube aquí la foto o captura de tu comprobante.</li></ol></div></div>
-${(ck.proofs || []).length ? `<div class="prfs">${ck.proofs.map((p, k) => `<div class="prf"><img src="${p.data}" alt="Comprobante ${k + 1}"><span>${p.st === 'reading' ? 'Leyendo…' : p.amt !== null ? fmt(p.amt) : 'Monto no leído'}</span><button data-act="proofrm" data-i="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>` : ''}
+${(ck.proofs || []).length ? `<div class="prfs">${ck.proofs.map((p, k) => `<div class="prf"><img src="${p.data}" alt="Comprobante ${k + 1}"><span>${p.st === 'reading' ? 'Revisando…' : p.amt !== null ? fmt(p.amt) : 'Recibido ✓'}</span><button data-act="proofrm" data-i="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>` : ''}
 ${payBox(pay)}
 <label class="drop" style="margin-top:14px"><input type="file" accept="image/*" data-in="proof"><b>${(ck.proofs || []).length ? (payState(pay).k === 'short' ? 'Subir el comprobante de la diferencia' : 'Agregar otro comprobante') : 'Subir comprobante de pago'}</b><br><span class="sm mut">Foto o captura de pantalla · revisamos el monto automáticamente</span></label>
 <div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" data-act="ck" data-d="-1">Atrás</button><button class="btn" style="flex:1" data-act="confirm" ${['ok', 'okdec'].includes(payState(pay).k) ? '' : 'disabled'}>Confirmar pedido</button></div></div>` : ''}
@@ -633,26 +633,24 @@ function payState(pay) {
   if (l.some(p => p.st === 'reading')) return { k: 'reading' };
   const unknown = l.some(p => p.amt === null);
   const sum = l.reduce((s, p) => s + (p.amt || 0), 0);
-  if (!unknown) return sum + .5 >= pay ? { k: 'ok', sum } : { k: 'short', sum, miss: Math.ceil(pay - sum) };
-  const dec = +ck.declared || 0;
-  if (!dec) return { k: 'ask', sum };
-  return dec + .5 >= pay ? { k: 'okdec', sum: dec } : { k: 'short', sum: dec, miss: Math.ceil(pay - dec), dec: true };
+  if (unknown || sum + .5 >= pay) return unknown ? { k: 'okdec' } : { k: 'ok', sum };
+  if (ck.override) return { k: 'okdec' };
+  return { k: 'short', sum, miss: Math.ceil(pay - sum) };
 }
 function payBox(pay, need) {
   const s = payState(pay);
   if (s.k === 'none') return '';
-  if (s.k === 'reading') return '<div class="pst read"><i class="spin"></i>Revisando el monto de tu comprobante…</div>';
-  if (s.k === 'ok') return `<div class="pst ok">✓ Monto del comprobante: <b>${fmt(s.sum)}</b>. ¡Todo bien! Ya puedes confirmar.</div>`;
-  if (s.k === 'okdec') return `<div class="pst ok">✓ Monto que pagaste: <b>${fmt(s.sum)}</b>. Lo verificaremos con tu comprobante.</div>`;
-  if (s.k === 'ask') return `<div class="pst warn">No pude leer el monto de tu comprobante. Escribe cuánto pagaste:<input type="number" inputmode="decimal" min="0" step="0.5" data-ck="declared" value="${esc(ck.declared || '')}" placeholder="Ej. ${Math.round(pay)}"><button class="btn sm" data-act="decl">Listo</button></div>`;
-  return `<div class="pst bad"><b>⚠️ El pago no está completo.</b> ${s.dec ? 'Escribiste' : 'Tu comprobante muestra'} <b>${fmt(s.sum)}</b>, pero ${ck.pct === 50 ? 'para reservar debes pagar al menos el 50%:' : 'el total es'} <b>${fmt(pay)}</b>. Te falta <b>${fmt(s.miss)}</b>.<br>Paga la diferencia con el mismo QR y sube ese segundo comprobante.</div>`;
+  if (s.k === 'reading') return '<div class="payst read"><i class="spin"></i>Revisando el monto de tu comprobante…</div>';
+  if (s.k === 'ok') return `<div class="payst ok">✓ Monto del comprobante: <b>${fmt(s.sum)}</b>. ¡Todo bien! Ya puedes confirmar.</div>`;
+  if (s.k === 'okdec') return `<div class="payst ok">✓ Comprobante recibido. Ya puedes confirmar tu pedido; revisamos tu pago y te escribimos por WhatsApp.</div>`;
+  return `<div class="payst bad"><b>⚠️ El pago no está completo.</b> ${s.dec ? 'Escribiste' : 'Tu comprobante muestra'} <b>${fmt(s.sum)}</b>, pero ${ck.pct === 50 ? 'para reservar debes pagar al menos el 50%:' : 'el total es'} <b>${fmt(pay)}</b>. Te falta <b>${fmt(s.miss)}</b>.<br>Paga la diferencia con el mismo QR y sube ese segundo comprobante.<button class="lnkb" data-act="povr" style="display:block;margin-top:8px">Mi pago está completo, el monto se leyó mal</button></div>`;
 }
 function payAlert(pay) {
   const s = payState(pay); if (s.k !== 'short') return;
   $('#modalBody').innerHTML = `<div style="text-align:center"><div style="font-size:44px">⚠️</div><h2 style="margin:6px 0">Completa ${ck.pct === 50 ? 'el 50%' : 'tu pago'}, por favor</h2>
 <p class="mut">${s.dec ? 'Escribiste' : 'Tu comprobante muestra'} <b>${fmt(s.sum)}</b>. ${ck.pct === 50 ? 'Para reservar' : 'Para comprar'} debes pagar <b>${fmt(pay)}</b>.</p>
 <p style="font-size:22px;margin:8px 0"><b>Te falta ${fmt(s.miss)}</b></p><p class="sm mut">Paga la diferencia con el mismo QR y sube el segundo comprobante. Tu pedido se confirma cuando el pago esté completo.</p>
-<button class="btn block" data-act="close" style="margin-top:12px">Entendido</button></div>`;
+<button class="btn block" data-act="close" style="margin-top:12px">Entendido, pagaré la diferencia</button><button class="lnkb" data-act="povrc" style="margin-top:12px">Mi pago está completo, el monto se leyó mal</button></div>`;
   $('#modal').classList.add('open');
 }
 async function addProof(file) {
@@ -685,7 +683,7 @@ async function confirmOrder() {
     total: t, toPay: pay, rest: t - pay, status: 'Por verificar', src: inApp ? 'App' : 'Web', proof: '', proofData: '' };
   profile = { name: o.name, phone: o.phone }; LS.set('bs_profile', profile);
   const btn = document.querySelector('[data-act=confirm]'); if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
-  { const l = ck.proofs || []; o.paidDetected = l.length && l.every(p => p.amt !== null) ? Math.round(l.reduce((t, p) => t + p.amt, 0) * 100) / 100 : null; if (ck.declared) o.paidDeclared = +ck.declared; }
+  { const l = ck.proofs || []; o.paidDetected = l.length && l.every(p => p.amt !== null) ? Math.round(l.reduce((t, p) => t + p.amt, 0) * 100) / 100 : null; if (ck.override) o.paidClaim = true; }
   let synced = false;
   if (db) { try { await db.doc('orders/' + code).set(o); synced = true; } catch (e) {} }
   o.synced = synced;
@@ -695,7 +693,7 @@ async function confirmOrder() {
   const local = { ...o }; if (local.proofData && local.proofData.length > 150000) local.proofData = '';
   myOrders.unshift(local); LS.set('bs_orders', myOrders.slice(0, 40));
   allOrdersLocal.unshift(local); LS.set('bs_orders_all', allOrdersLocal.slice(0, 200));
-  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], declared: '' };
+  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], override: false };
   location.hash = L('pedido-' + code);
 }
 
@@ -826,7 +824,7 @@ function oCard(o) {
   const ph = String(o.phone || '').replace(/\D/g, '').replace(/^591/, '');
   const pr = (o.proofs && o.proofs.length ? o.proofs : [proofSrc(o)]).filter(Boolean);
   const need = +o.toPay || 0, det = o.paidDetected;
-  const chk = det === undefined || det === null || det === '' ? '<span class="ochk q">Monto no leído · revísalo</span>' : +det + .5 >= need ? `<span class="ochk ok">Comprobante: ${fmt(+det)} ✓</span>` : `<span class="ochk bad">Comprobante: ${fmt(+det)} · falta ${fmt(need - det)}</span>`;
+  const chk = o.paidClaim ? `<span class="ochk q">La clienta dice que pagó completo (se leyó ${det ? fmt(+det) : 'otro monto'}) · revísalo</span>` : det === undefined || det === null || det === '' ? '<span class="ochk q">Revisa el monto en el comprobante</span>' : +det + .5 >= need ? `<span class="ochk ok">Comprobante: ${fmt(+det)} ✓</span>` : `<span class="ochk bad">Comprobante: ${fmt(+det)} · falta ${fmt(need - det)}</span>`;
   const msg = `Hola ${String(o.name || '').split(' ')[0]}, te escribo de Beauty Store por tu pedido ${o.code}. `;
   return `<article class="ocard st-${norm(o.status || '').replace(/\s+/g, '-')}">
 <div class="oh"><div><b>${esc(o.code)}</b><small>${esc(o.date || '')} · ${esc(o.src || '')}</small></div><span class="motag ${o.pct == 50 ? 'res' : 'buy'}">${o.pct == 50 ? 'Reserva 50%' : 'Compra 100%'}</span></div>
@@ -1658,7 +1656,8 @@ document.addEventListener('click', async e => {
     case 'logout': try { sessionStorage.removeItem('bs_admin'); sessionStorage.removeItem('bs_akey'); } catch (x) {} render(); break;
     case 'ofil': st.of = el.dataset.v; $('#apane').innerHTML = aOrders(); break;
     case 'areload': el.disabled = true; el.textContent = 'Actualizando…'; await loadOrders(); break;
-    case 'decl': { softRender(true); payAlert(payNow()); break; }
+    case 'povrc': $('#modal').classList.remove('open');
+    case 'povr': ck.override = true; softRender(true); toast('Listo. Revisaremos tu pago con tu comprobante.'); break;
     case 'proofrm': ck.proofs = (ck.proofs || []).filter((_, k) => k !== i); softRender(true); break;
     case 'zoom': $('#modalBody').innerHTML = `<img src="${esc(el.dataset.src)}" alt="Comprobante" style="width:100%;border-radius:12px"><button class="btn block" style="margin-top:12px" data-act="close">Cerrar</button>`; $('#modal').classList.add('open'); break;
     case 'close': $('#modal').classList.remove('open'); break;
