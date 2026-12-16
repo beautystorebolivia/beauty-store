@@ -17,7 +17,7 @@ async function sha(s) {
 }
 
 /* ============ configuración (editable desde el panel) ============ */
-const DEF = { rate: 12, markup: 1, round: 1, wa: '59175247340', passHash: '', qr: '', gsheet: '', banner: '', deliv: 10, dcut: 16, paqs: [{ n: 'LA CLAVE', z: 'Centro', l: 'https://vt.tiktok.com/ZSGm1ARjJ/' }, { n: 'TU PUNTO', z: 'Zona Sur', l: 'https://vt.tiktok.com/ZSGm17LJu/' }, { n: 'LA ESQUINA', z: 'El Alto', l: 'https://vt.tiktok.com/ZSGm1S3gQ/' }], bank: '', bankHolder: '', bankAcct: '', bankType: '', bankCI: '', ...(window.BS_CONFIG || {}) };
+const DEF = { rate: 12, markup: 1, round: 1, wa: '59175247340', passHash: '', qr: '', gsheet: '', banner: '', deliv: 10, dcut: 16, paqs: [{ n: 'LA CLAVE', z: 'Centro', l: 'https://vt.tiktok.com/ZSGm1ARjJ/' }, { n: 'TU PUNTO', z: 'Zona Sur', l: 'https://vt.tiktok.com/ZSGm17LJu/' }, { n: 'LA ESQUINA', z: 'El Alto', l: 'https://vt.tiktok.com/ZSGm1S3gQ/' }], bank: '', bankHolder: '', bankAcct: '', bankType: '', bankCI: '', cupones: 'BIENVENIDA10:10', ...(window.BS_CONFIG || {}) };
 let CFG = { ...DEF, ...LS.get('bs_cfg_srv', {}) };
 if (!CFG.gsheet) CFG.gsheet = DEF.gsheet;
 if (!CFG.passHash) CFG.passHash = DEF.passHash;
@@ -309,7 +309,7 @@ const socLinks = b => [['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['faceb
 let inApp = false;
 const L = h => '#' + (inApp ? (h === 'inicio' ? 'app' : 'app-' + h) : h);
 const st = { sel: {}, qty: 1, tab: 'desc', pv: 'foto', hshade: 0, f: { q: '', brand: '', cat: '', sort: 'pop' }, atab: 'pedidos', aq: '', abrand: '' };
-let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '', pday: '' };
+let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '', pday: '', cup: '', cupin: '' };
 
 /* ============ componentes ============ */
 function card(p) {
@@ -341,6 +341,11 @@ const appBand = () => `<div class="appband2">
 const CATPIC = { Labios: 'dior-rouge', Rostro: 'fenty-fluid-flex', Mejillas: 'rhode-pocket-blush', Ojos: 'dior-5-couleurs', Skincare: 's1004-ampoule-kit', Fragancias: 'dior-miss-edp' };
 const words = (t, d = 0) => t.split(' ').map((w, k) => `<span class="wd"><span style="--d:${d + k * 70}ms">${w}</span></span>`).join(' ');
 const ph = (id, cls = '', i = 0) => { const p = PM[id]; return p ? `<img class="${cls}" src="${esc(imgFor(p, i) || '')}" alt="${esc(p.name)}" loading="lazy">` : ''; };
+function cartNudge() {
+  if (!cart.length) return '';
+  const n = cart.reduce((a, c) => a + c.q, 0), p = PM[cart[0].id];
+  return `<a class="cartnudge" href="${L('carrito')}">${p ? `<span class="cnimg">${ph(p.id)}</span>` : ''}<span><b>🛍️ Tu carrito te espera</b><small>${n} producto${n > 1 ? 's' : ''} · ${fmt(cartTotal())}. Puedes reservar con el 50%${cupList().length ? ' y usar tu cupón ' + esc(cupList()[0].c) : ''}.</small></span><em>Terminar compra →</em></a>`;
+}
 function vHome() {
   const hp = PM['dior-rouge'], hs = st.hshade, c = hp.opts[hs].hex;
   const tab = st.htab || '';
@@ -367,6 +372,7 @@ function vHome() {
 </div></div>
 <a class="scrollcue" href="#marquee" aria-label="Bajar"><span></span></a>
 </section>
+${cart.length ? `<div class="wrap" style="margin-top:18px">${cartNudge()}</div>` : ''}
 
 <div class="marquee" id="marquee" aria-label="Marcas"><div class="mtrack">${[0, 1].map(() => BRANDS.map(b => `<a href="#marca-${b.id}" style="font-family:${b.font}">${esc(b.name)}</a><i>✦</i>`).join('')).join('')}</div></div>
 
@@ -562,7 +568,7 @@ ${hasRes ? '<p class="note">Tu carrito tiene productos para reservar: puedes ade
 }
 function vCheckout() {
   if (!cart.length) return vCart();
-  const sc = shipCost(), t = cartTotal() + sc, pay = ck.pct === 50 ? Math.ceil(t / 2) : t, s = ck.step;
+  const sc = shipCost(), dc = discount(), t = cartTotal() - dc + sc, pay = ck.pct === 50 ? Math.ceil(t / 2) : t, s = ck.step;
   if (ck.meth === 'banco' && !hasBank()) ck.meth = 'qr';
   const qrB = bsImg(CFG.qr), qrSrc = qrB && (qrB.startsWith('/_blob/') || qrB.startsWith('data:image/') || qrB.startsWith('https://')) ? qrB : 'qr.png';
   return `<div class="wrap"><div class="ck"><h1>Finalizar compra</h1><div class="prog">${[1, 2, 3].map(n => `<div class="${n <= s ? 'on' : ''}"></div>`).join('')}</div>
@@ -589,6 +595,7 @@ ${ck.ship === 'paqueteria' && !isLP(ck.dept) ? `<label class="full" style="displ
 ${s === 2 ? `<div class="box"><h3>2. ¿Cuánto quieres pagar hoy?</h3><div class="pick">
 <label><input type="radio" name="pct" value="100" data-act="pct" ${ck.pct === 100 ? 'checked' : ''}><span class="sm" style="font-weight:700">Pago completo (100%)</span><b>${fmt(t)}</b><span class="xs mut">Compra confirmada</span></label>
 <label><input type="radio" name="pct" value="50" data-act="pct" ${ck.pct === 50 ? 'checked' : ''}><span class="sm" style="font-weight:700">Reserva · adelanto 50%</span><b>${fmt(Math.ceil(t / 2))}</b><span class="xs mut">El resto (${fmt(t - Math.ceil(t / 2))}) al recibir</span></label></div>
+<div class="cupbox">${ck.cup && cupOf(ck.cup) ? `<span class="cupok">🎟️ Cupón <b>${esc(cupOf(ck.cup).c)}</b> aplicado · −${cupOf(ck.cup).p}% (−${fmt(dc)})</span> <button class="lnkb" data-act="cupx">Quitar</button>` : `<label>¿Tienes un cupón de descuento?<span class="cuprow"><input data-ck="cupin" value="${esc(ck.cupin || '')}" placeholder="Ej. BIENVENIDA10" autocapitalize="characters"><button class="btn ghost" data-act="cup">Aplicar</button></span></label>`}</div>
 <div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" data-act="ck" data-d="-1">Atrás</button><button class="btn" style="flex:1" data-act="ck" data-d="1">Ir a pagar</button></div></div>` : ''}
 ${s === 3 ? `<div class="box"><h3>3. Paga tu pedido</h3>
 ${hasBank() ? `<div class="pmeth"><button class="${ck.meth === 'qr' ? 'on' : ''}" data-act="pmeth" data-v="qr">📱 Pago con QR</button><button class="${ck.meth === 'banco' ? 'on' : ''}" data-act="pmeth" data-v="banco">🏦 Transferencia bancaria</button></div>` : ''}
@@ -602,12 +609,12 @@ ${payBox(pay)}
 <label class="drop" style="margin-top:14px"><input type="file" accept="image/*" data-in="proof"><b>${(ck.proofs || []).length ? 'Agregar otro comprobante' : 'Subir comprobante de pago'}</b><br><span class="sm mut">Foto o captura de pantalla</span></label>
 <div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" data-act="ck" data-d="-1">Atrás</button><button class="btn" style="flex:1" data-act="confirm" ${payState().k === 'ok' ? '' : 'disabled'}>Confirmar pedido</button></div></div>` : ''}
 <div class="box"><h3>Tu pedido</h3>${cart.map(c => { const p = PM[c.id]; return `<div class="r" style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>${c.q}× ${esc(p.name)} · ${esc(p.opts[c.i].n)}</span><b>${fmt(priceOf(p, c.i) * c.q)}</b></div>`; }).join('')}
-${sc ? `<div class="r" style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>🛵 Delivery</span><b>${fmt(sc)}</b></div>` : ''}
+${dc ? `<div class="r" style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;color:#1f9d55"><span>🎟️ Cupón ${esc(cupOf(ck.cup).c)} (−${cupOf(ck.cup).p}%)</span><b>−${fmt(dc)}</b></div>` : ''}${sc ? `<div class="r" style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>🛵 Delivery</span><b>${fmt(sc)}</b></div>` : ''}
 <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:8px;padding-top:10px;font-weight:800"><span>Total</span><span>${fmt(t)}</span></div>${ck.dept && ck.ship ? `<p class="xs mut" style="margin:8px 0 0">📍 ${esc(ck.dept)} · ${esc(shipName(ck))}</p>` : ''}</div></div></div>`;
 }
 function orderText(o) {
   return `Hola Beauty Store, acabo de hacer mi pedido ${o.code}.\nNombre: ${o.name}\nCelular: ${o.phone}\n` + o.items.map(x => `• ${x.qty}× ${x.name} (${x.brand}) · ${x.opt} · ${fmt(x.price * x.qty)}`).join('\n') +
-    (o.shipCost ? `\n• Delivery · ${fmt(o.shipCost)}` : '') + (o.dept ? `\nDepartamento: ${o.dept}\nEntrega: ${shipName(o)}${o.addr ? ' · ' + o.addr : ''}${o.loc ? '\nUbicación: ' + mapLink(o.loc) : ''}` : '') + (o.method ? `\nPago: ${o.method}` : '') +
+    (o.discount ? `\n• Cupón ${o.coupon} · −${fmt(o.discount)}` : '') + (o.shipCost ? `\n• Delivery · ${fmt(o.shipCost)}` : '') + (o.dept ? `\nDepartamento: ${o.dept}\nEntrega: ${shipName(o)}${o.addr ? ' · ' + o.addr : ''}${o.loc ? '\nUbicación: ' + mapLink(o.loc) : ''}` : '') + (o.method ? `\nPago: ${o.method}` : '') +
     `\nTotal: ${fmt(o.total)}\n${o.pct === 50 ? `Reserva: pagué el 50% (${fmt(o.toPay)}). Saldo: ${fmt(o.rest)}` : `Pagué el 100% (${fmt(o.toPay)})`}\nYa subí mi comprobante. ¿Coordinamos la entrega?`;
 }
 function vOk(code) {
@@ -618,8 +625,9 @@ function vOk(code) {
 <div class="okthumbs">${o.items.map(x => { const p = PM[x.id]; const u = p && imgFor(p); return u ? `<img src="${esc(u)}" alt="${esc(x.name)}">` : ''; }).join('')}</div>
 <p class="sm mut" style="margin:14px 0 2px">Tu código de pedido</p><p class="code">${esc(o.code)}</p>
 <div class="box" style="text-align:left">${o.items.map(x => `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>${x.qty}× ${esc(x.name)} · ${esc(x.opt)}</span><b>${fmt(x.price * x.qty)}</b></div>`).join('')}
-${o.shipCost ? `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>🛵 Delivery</span><b>${fmt(o.shipCost)}</b></div>` : ''}${o.dept ? `<div class="sm mut" style="padding:4px 0">📍 ${esc(o.dept)} · ${esc(shipName(o))}${o.addr ? ' · ' + esc(o.addr) : ''}${o.loc ? ' · ubicación compartida ✓' : ''}${o.method ? ' · Pago: ' + esc(o.method) : ''}</div>` : ''}
+${o.discount ? `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0;color:#1f9d55"><span>🎟️ Cupón ${esc(o.coupon)}</span><b>−${fmt(o.discount)}</b></div>` : ''}${o.shipCost ? `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>🛵 Delivery</span><b>${fmt(o.shipCost)}</b></div>` : ''}${o.dept ? `<div class="sm mut" style="padding:4px 0">📍 ${esc(o.dept)} · ${esc(shipName(o))}${o.addr ? ' · ' + esc(o.addr) : ''}${o.loc ? ' · ubicación compartida ✓' : ''}${o.method ? ' · Pago: ' + esc(o.method) : ''}</div>` : ''}
 <div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div style="display:flex;justify-content:space-between"><span>Pagado ${o.pct === 50 ? '(50%)' : '(100%)'}</span><b>${fmt(o.toPay)}</b></div>${o.rest ? `<div style="display:flex;justify-content:space-between"><span>Saldo al recibir</span><b>${fmt(o.rest)}</b></div>` : ''}<div class="sm mut" style="margin-top:6px">Estado: Por verificar · ${esc(o.date)}</div></div></div>
+${o.when === 'hoy' ? '<p class="payst ok" style="text-align:left">🛵 Tu delivery llega <b>hoy mismo</b>. Te escribimos por WhatsApp cuando salga.</p>' : o.when === 'manana' ? '<p class="payst ok" style="text-align:left">🛵 Tu delivery llega <b>mañana</b>. Te escribimos por WhatsApp para la hora.</p>' : ''}
 <a class="btn wa block" href="${waLink(orderText(o))}" target="_blank" rel="noopener">${IC.wa}Enviar mi pedido por WhatsApp para coordinar la entrega</a>
 <a class="btn ghost block" style="margin-top:10px" href="${inApp ? '#app-perfil' : '#mispedidos'}">Ver mis pedidos</a></div></div>`;
 }
@@ -642,7 +650,10 @@ async function addProof(file) {
   let c; try { c = await compress(file, 1400, .8); } catch (x) { toast('No se pudo leer la imagen. Intenta con otra.'); return; }
   ck.proofs = [...(ck.proofs || []), { data: c.data }]; softRender(true);
 }
-const payNow = () => { const t = cartTotal(); return ck.pct === 50 ? Math.ceil(t / 2) : t; };
+/* cupones: la dueña los escribe en Ajustes como CODIGO:porcentaje */
+function cupList() { return String(CFG.cupones || '').split(/[,\n;]+/).map(x => { const m = x.trim().match(/^([A-Za-z0-9]{3,20})\s*[:=]\s*(\d{1,2})\s*%?$/); return m ? { c: m[1].toUpperCase(), p: +m[2] } : null; }).filter(x => x && x.p > 0); }
+const cupOf = c => cupList().find(x => x.c === String(c || '').trim().toUpperCase());
+const discount = () => { const c = cupOf(ck.cup); return c ? Math.round(cartTotal() * c.p / 100) : 0; };
 
 async function sendSheet(d) {
   if (!CFG.gsheet || !/^https:\/\/script\.google\.com\//.test(CFG.gsheet)) return false;
@@ -656,12 +667,12 @@ async function sendSheet(d) {
 }
 async function confirmOrder() {
   if (payState().k !== 'ok') { toast('Sube la foto de tu comprobante para confirmar.'); return; }
-  const sc = shipCost(), t = cartTotal() + sc, pay = ck.pct === 50 ? Math.ceil(t / 2) : t, now = new Date();
+  const sc = shipCost(), dc = discount(), t = cartTotal() - dc + sc, pay = ck.pct === 50 ? Math.ceil(t / 2) : t, now = new Date();
   const code = 'BS-' + now.getFullYear().toString().slice(2) + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
   const o = { code, ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: ck.name.trim(), phone: ck.phone.trim(), note: ck.note.trim(), pct: ck.pct,
     items: cart.map(c => { const p = PM[c.id]; return { id: p.id, name: p.name, brand: BR[p.brand].name, opt: p.opts[c.i].n, qty: c.q, price: priceOf(p, c.i), res: !!c.res }; }),
     total: t, toPay: pay, rest: t - pay, status: 'Por verificar', src: inApp ? 'App' : 'Web', proof: '', proofData: '',
-    dept: ck.dept, ship: ck.ship, addr: (ck.addr || '').trim(), when: ck.ship === 'delivery' ? ck.when : '', paq: ck.ship === 'paqueteria' && isLP(ck.dept) ? ck.paq : '', pday: ck.ship === 'paqueteria' && isLP(ck.dept) && ck.pday ? pdayLabel(ck.pday) : '', paqZone: ck.ship === 'paqueteria' && isLP(ck.dept) ? ((paqList().find(x => x.n === ck.paq) || {}).z || '') : '', loc: ck.ship === 'delivery' && ck.loc ? ck.loc : null, shipCost: sc, method: ck.meth === 'banco' ? 'Transferencia bancaria' : 'QR' };
+    dept: ck.dept, ship: ck.ship, addr: (ck.addr || '').trim(), when: ck.ship === 'delivery' ? ck.when : '', paq: ck.ship === 'paqueteria' && isLP(ck.dept) ? ck.paq : '', pday: ck.ship === 'paqueteria' && isLP(ck.dept) && ck.pday ? pdayLabel(ck.pday) : '', paqZone: ck.ship === 'paqueteria' && isLP(ck.dept) ? ((paqList().find(x => x.n === ck.paq) || {}).z || '') : '', loc: ck.ship === 'delivery' && ck.loc ? ck.loc : null, shipCost: sc, coupon: dc ? cupOf(ck.cup).c : '', discount: dc, method: ck.meth === 'banco' ? 'Transferencia bancaria' : 'QR' };
   profile = { name: o.name, phone: o.phone, dept: o.dept }; LS.set('bs_profile', profile);
   const btn = document.querySelector('[data-act=confirm]'); if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
   let synced = false;
@@ -676,7 +687,7 @@ async function confirmOrder() {
   const local = { ...o }; if (local.proofData && local.proofData.length > 150000) local.proofData = '';
   myOrders.unshift(local); LS.set('bs_orders', myOrders.slice(0, 40));
   allOrdersLocal.unshift(local); LS.set('bs_orders_all', allOrdersLocal.slice(0, 200));
-  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '', pday: '' };
+  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '', pday: '', cup: '', cupin: '' };
   location.hash = L('pedido-' + code);
 }
 
@@ -730,7 +741,7 @@ function jsonp(params, ms = 20000) {
   });
 }
 const akey = () => SS.get('bs_akey') || '';
-const SRV_CFG = ['rate', 'markup', 'round', 'wa', 'banner', 'qr', 'deliv', 'dcut', 'paqs', 'bank', 'bankHolder', 'bankAcct', 'bankType', 'bankCI'];
+const SRV_CFG = ['rate', 'markup', 'round', 'wa', 'banner', 'qr', 'deliv', 'dcut', 'paqs', 'bank', 'bankHolder', 'bankAcct', 'bankType', 'bankCI', 'cupones'];
 function applyStore(d) {
   if (!d || !d.ok) return false;
   OVR = d.ovr || {}; LS.set('bs_ovr_srv', OVR);
@@ -830,7 +841,7 @@ function ordersList() {
   if (srv.orders !== 'ok') allOrdersLocal.forEach(o => { if (!m.has(o.code)) m.set(o.code, o); });
   return [...m.values()].sort((a, b) => b.ts - a.ts);
 }
-const STATES = ['Por verificar', 'Verificado', 'Entregado', 'Cancelado'];
+const STATES = ['Por verificar', 'Verificado', 'En camino', 'Entregado', 'Cancelado'];
 function aOrders() {
   const all = ordersList(), f = st.of || 'todos';
   const l = f === 'todos' ? all : all.filter(o => o.status === f);
@@ -849,7 +860,7 @@ function oCard(o) {
   return `<article class="ocard st-${norm(o.status || '').replace(/\s+/g, '-')}">
 <div class="oh"><div><b>${esc(o.code)}</b><small>${esc(o.date || '')} · ${esc(o.src || '')}</small></div><span class="motag ${o.pct == 50 ? 'res' : 'buy'}">${o.pct == 50 ? 'Reserva 50%' : 'Compra 100%'}</span></div>
 <div class="ocl"><b>${esc(o.name)}</b><a href="https://wa.me/591${esc(ph)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" class="owa">${IC.wa} ${esc(o.phone)}</a>${o.note ? `<small>${esc(o.note)}</small>` : ''}</div>
-${o.dept ? `<div class="oship"><span>📍 <b>${esc(o.dept)}</b></span><span>${o.ship === 'delivery' ? '🛵' : '📦'} ${esc(shipName(o))}${o.paqZone ? ' · ' + esc(o.paqZone) : ''}${+o.shipCost ? ' (+' + fmt(+o.shipCost) + ')' : ''}</span>${o.addr ? `<span>🏠 ${esc(o.addr)}</span>` : ''}${o.loc && o.loc.lat ? `<a class="omap" href="${mapLink(o.loc)}" target="_blank" rel="noopener">🗺️ Ver ubicación en el mapa</a>` : ''}<span>${o.method === 'Transferencia bancaria' ? '🏦' : '📱'} ${esc(o.method || 'QR')}</span></div>` : ''}
+${o.dept ? `<div class="oship"><span>📍 <b>${esc(o.dept)}</b></span><span>${o.ship === 'delivery' ? '🛵' : '📦'} ${esc(shipName(o))}${o.paqZone ? ' · ' + esc(o.paqZone) : ''}${+o.shipCost ? ' (+' + fmt(+o.shipCost) + ')' : ''}</span>${o.addr ? `<span>🏠 ${esc(o.addr)}</span>` : ''}${o.loc && o.loc.lat ? `<a class="omap" href="${mapLink(o.loc)}" target="_blank" rel="noopener">🗺️ Ver ubicación en el mapa</a>` : ''}<span>${o.method === 'Transferencia bancaria' ? '🏦' : '📱'} ${esc(o.method || 'QR')}</span>${o.coupon ? `<span>🎟️ ${esc(o.coupon)} −${fmt(+o.discount || 0)}</span>` : ''}</div>` : ''}
 <div class="oit">${(o.items || []).map(x => { const p = PM[x.id]; const u = p && imgFor(p); return `<div>${u ? `<img src="${esc(u)}" alt="">` : '<span class="ph"></span>'}<span>${esc(x.qty)}× ${esc(x.name)}<small>${esc(x.opt || '')}</small></span></div>`; }).join('')}</div>
 <div class="omn"><div><span>Total</span><b>${fmt(+o.total || 0)}</b></div><div><span>Pagó (Bs)</span><input class="opaid" type="number" min="0" step="1" inputmode="numeric" value="${esc(String(need))}" data-in="opaid" data-code="${esc(o.code)}" data-total="${esc(String(+o.total || 0))}" aria-label="Cuánto pagó"></div><div><span>Saldo</span><b data-saldo="${esc(o.code)}">${fmt(Math.max(0, (+o.total || 0) - need))}</b></div></div>
 <small class="xs mut ohint">Mira el comprobante. ¿Pagó otro monto? Corrige "Pagó" y el saldo se calcula solo; tu clienta lo ve en Mis pedidos.</small>
@@ -891,6 +902,8 @@ ${[0, 1, 2].map(i => { const x = paqList()[i] || {}; return `<div class="fg paqr
 <label>Tipo de cuenta<select id="s_bankType">${['Caja de ahorro', 'Cuenta corriente'].map(x => `<option ${CFG.bankType === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
 <label>Número de cuenta<input id="s_bankAcct" value="${esc(CFG.bankAcct)}" inputmode="numeric"></label>
 <label>CI o NIT del titular (opcional)<input id="s_bankCI" value="${esc(CFG.bankCI)}"></label></div></div>
+<div class="box"><h3>Cupones de descuento</h3><p class="sm mut" style="margin-top:0">Escribe un cupón por línea: CÓDIGO:porcentaje. Ej. <b>BIENVENIDA10:10</b> o <b>AMIGA15:15</b>. Para desactivar uno, bórralo.</p>
+<textarea id="s_cup" rows="3" placeholder="BIENVENIDA10:10">${esc(String(CFG.cupones || '').split(/[,;]+/).map(x => x.trim()).join('\n'))}</textarea></div>
 <button class="btn" data-act="savecfg">Guardar ajustes</button>`;
 }
 const qrSrc = () => { const q = bsImg(CFG.qr); return q && /^(https:\/\/|data:image\/|\/_blob\/)/.test(q) ? q : 'qr.png'; };
@@ -1100,7 +1113,7 @@ const KB = [
   { k: ['horario', 'atienden', 'abierto', 'hora'], a: () => 'La tienda online está abierta las 24 horas. Respondemos por WhatsApp lo antes posible y coordinamos las entregas en horario de día.' },
   { k: ['app', 'aplicacion', 'descargar', 'probador', 'probar', 'camara', 'try on', 'virtual', 'notificacion', 'alerta'], a: () => 'En la app Beauty Store puedes probarte labiales, rubores y bases con tu cámara o una foto, recibir alertas cuando vuelve un producto y ver tus pedidos y reservas.', link: ['Abrir la app', '#app'] },
   { k: ['marcas', 'que marcas', 'que venden', 'que tienen', 'catalogo'], a: () => 'Tenemos 6 marcas: Dior, Rare Beauty, rhode, e.l.f. Cosmetics, SKIN1004 (Centella) y Fenty Beauty. Hay maquillaje, skincare y perfumes.', link: ['Ver marcas', '#marcas'] },
-  { k: ['descuento', 'promo', 'promocion', 'oferta', 'cupon', 'rebaja', 'barato'], a: () => 'Ahora no hay cupones activos, pero la reserva con 50% te ayuda a pagar en dos partes. Activa las alertas en la app para enterarte de las promociones.' },
+  { k: ['descuento', 'promo', 'promocion', 'oferta', 'cupon', 'rebaja', 'barato'], a: () => { const l = cupList(); return l.length ? 'Sí 🎟️ Usa el cupón ' + l[0].c + ' y tienes ' + l[0].p + '% de descuento. Lo escribes en el paso 2 del pago, donde dice "¿Tienes un cupón?". Y también puedes reservar con el 50%.' : 'Ahora no hay cupones activos, pero la reserva con 50% te ayuda a pagar en dos partes. Activa las alertas en la app para enterarte de las promociones.'; } },
   { k: ['regalo', 'regalar', 'cumpleanos', 'aniversario', 'para mi mama', 'para mi novia', 'para mi novio'], a: () => 'Para regalar, los más elegidos son los perfumes Dior (Miss Dior o J’adore Intense), los sets de regalo de rhode y Rare Beauty y el Rouge Dior.', ids: ['dior-miss-edp', 'dior-jadore-intense', 'rhode-peptide-present', 'rare-cheek-lip-trio', 'dior-rouge'] },
   { k: ['piel grasa', 'grasa', 'brillo en la cara', 'poros'], a: () => 'Para piel grasa te recomiendo la línea Poremizing de SKIN1004 y un primer matificante.', ids: ['s1004-poremizing-kit', 's1004-pore-routine', 'dior-velvet-veil', 'elf-halo-serum-primer'] },
   { k: ['piel seca', 'reseca', 'deshidratada', 'tirante', 'frio'], a: () => 'Para piel seca (y el frío del altiplano) van muy bien estas cremas y sérums hidratantes:', ids: ['rhode-glazing-milk', 's1004-hydration-set', 's1004-probio-cream', 's1004-cream'] },
@@ -1226,9 +1239,9 @@ ${l.length ? `<div class="olist">${l.slice(0, 5).map(o => `<button data-act="ped
 function pedShow(code) {
   const r = $('#pres'); if (!r) return; const o = myOrders.find(x => x.code === code);
   if (!o) { r.innerHTML = `<div class="pcard"><b>No encontré ese código aquí.</b><p class="sm mut">Si hiciste el pedido en otro celular, escríbenos y lo revisamos.</p><a class="btn wa" href="${waLink('Hola Beauty Store, quiero saber el estado de mi pedido ' + code)}" target="_blank" rel="noopener">${IC.wa}Consultar por WhatsApp</a></div>`; return; }
-  const stages = ['Por verificar', 'Pago verificado', 'Preparando', 'Entregado'];
-  const at = Math.max(0, stages.findIndex(s => norm(s) === norm(o.status || '')));
-  r.innerHTML = `<div class="pcard"><b>${esc(o.code)}</b><div class="tl">${stages.map((s, k) => `<div class="${k <= at ? 'on' : ''}"><i></i><span>${s}</span></div>`).join('')}</div>
+  const stages = [['Por verificar', 'Por verificar'], ['Verificado', 'Pago verificado'], ['En camino', 'En camino'], ['Entregado', 'Entregado']];
+  const at = Math.max(0, stages.findIndex(s => norm(s[0]) === norm(o.status || '')));
+  r.innerHTML = `<div class="pcard"><b>${esc(o.code)}</b><div class="tl">${stages.map((s, k) => `<div class="${k <= at ? 'on' : ''}"><i></i><span>${s[1]}</span></div>`).join('')}</div>
 <p class="sm">${o.items.map(i => `${i.qty} × ${esc(i.name)} (${esc(i.opt)})`).join('<br>')}</p><p class="sm"><b>Total ${fmt(o.total)}</b> · pagado ${fmt(o.toPay)}${o.rest ? ' · saldo ' + fmt(o.rest) : ''}</p>
 <a class="btn wa" href="${waLink('Hola Beauty Store, consulto por mi pedido ' + o.code)}" target="_blank" rel="noopener">${IC.wa}Preguntar por WhatsApp</a></div>`;
 }
@@ -1480,7 +1493,7 @@ function aHome() {
   const banners = [['dior-rouge', 0, 'Rouge Dior', 'El rojo icónico'], ['rare-soft-pinch-mini', 0, 'Soft Pinch', 'Una gota basta'], ['s1004-ampoule-kit', 0, 'Centella', 'Calma tu piel'], ['rhode-pocket-blush', 1, 'rhode', 'Rubor natural']];
   const hr = new Date().getHours(), sal = hr < 12 ? 'Buenos días' : hr < 19 ? 'Buenas tardes' : 'Buenas noches';
   return `<div class="ahello"><div><span class="xs mut">${sal}${profile.name ? ', ' + esc(profile.name.split(' ')[0]) : ''}</span><h2>¿Qué te pruebas hoy?</h2></div></div>
-<a class="asearch" href="#app-tienda">${IC.shop}<span>Busca labiales, Centella, Dior…</span></a>
+${cartNudge()}<a class="asearch" href="#app-tienda">${IC.shop}<span>Busca labiales, Centella, Dior…</span></a>
 <div class="stories">${BRANDS.map(b => { const fp = LIVE().find(q => q.brand === b.id); return `<a href="#app-marca-${b.id}"><span class="ring"><div style="background:${b.color}">${fp ? visual(fp) : esc(b.name[0])}</div></span>${esc(b.name.split(' ')[0])}</a>`; }).join('')}</div>
 <div class="scroll asnap" style="gap:10px">${banners.map(([id, i, t, s]) => `<a class="abanner" href="#app-p-${id}">${scene(PM[id], i, { nocap: true })}<span class="hlabel" style="top:auto;bottom:14px;font-size:15px">${esc(t)} · ${esc(s)}</span></a>`).join('')}</div>
 <div class="atiles"><a class="atile t1" href="#app-probar" data-act="navcam"><span>📷</span><b>Probador virtual</b><small>Tu foto o la cámara</small></a><a class="atile t2" href="#" data-act="teaser" data-v="quiz"><span>✨</span><b>Elegir con Bella</b><small>3 preguntas</small></a></div>
@@ -1750,6 +1763,8 @@ document.addEventListener('click', async e => {
     }
     case 'geox': ck.loc = null; softRender(true); break;
     case 'pmeth': ck.meth = el.dataset.v; softRender(true); break;
+    case 'cup': { const c = cupOf(ck.cupin); if (c) { ck.cup = c.c; toast('🎟️ Cupón aplicado: −' + c.p + '%'); } else toast('Ese cupón no existe o ya no está activo'); softRender(true); break; }
+    case 'cupx': ck.cup = ''; ck.cupin = ''; softRender(true); break;
     case 'copyacct': try { await navigator.clipboard.writeText(String(CFG.bankAcct).replace(/\s/g, '')); toast('Número de cuenta copiado'); } catch (x) { toast(CFG.bankAcct); } break;
     case 'confirm': confirmOrder(); break;
     case 'chat': e.preventDefault(); $('#cteaser').classList.remove('show'); $('#chat').classList.toggle('open'); ctab($('#ctabs button.on')?.dataset.v || 'chat'); if ($('#chat').classList.contains('open')) setTimeout(() => $('#chatIn').focus({ preventScroll: true }), 50); break;
@@ -1775,7 +1790,7 @@ document.addEventListener('click', async e => {
     case 'savecfg': {
       const p = { rate: +$('#s_rate').value || 12, markup: 1 + (+$('#s_markup').value || 0) / 100, round: +$('#s_round').value || 1, wa: $('#s_wa').value.replace(/\D/g, '') || CFG.wa, banner: $('#s_banner').value.trim(),
         deliv: Math.max(0, +$('#s_deliv').value || 0), dcut: Math.min(24, Math.max(0, +$('#s_dcut').value || 16)),
-        paqs: [0, 1, 2].map(i => ({ n: $('#s_pn' + i).value.trim(), z: $('#s_pz' + i).value, l: $('#s_pl' + i).value.trim() })).filter(x => x.n), bank: $('#s_bank').value.trim(), bankHolder: $('#s_bankHolder').value.trim(), bankType: $('#s_bankType').value, bankAcct: $('#s_bankAcct').value.trim(), bankCI: $('#s_bankCI').value.trim() };
+        paqs: [0, 1, 2].map(i => ({ n: $('#s_pn' + i).value.trim(), z: $('#s_pz' + i).value, l: $('#s_pl' + i).value.trim() })).filter(x => x.n), bank: $('#s_bank').value.trim(), bankHolder: $('#s_bankHolder').value.trim(), bankType: $('#s_bankType').value, bankAcct: $('#s_bankAcct').value.trim(), bankCI: $('#s_bankCI').value.trim(), cupones: $('#s_cup').value.trim() };
       await saveCfg(p); render(true); break;
     }
     case 'testgs': { if (!CFG.gsheet) { toast('Primero falta la URL de Google Sheets'); break; } el.disabled = true; el.textContent = 'Enviando…'; const now = new Date(); await sendSheet({ code: 'BS-PRUEBA-' + Math.random().toString(36).slice(2, 6).toUpperCase(), ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: 'Prueba', phone: '70000000', items: [{ id: 'rare-soft-pinch-mini', qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba', proofs: [] }); el.disabled = false; el.textContent = 'Enviar pedido de prueba'; toast('Enviado. Toca Ver pedidos › Actualizar en 1 minuto'); setTimeout(loadOrders, 6000); break; }
