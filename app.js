@@ -21,7 +21,8 @@ const DEF = { rate: 12, markup: 1, round: 1, wa: '59175247340', passHash: '', qr
 let CFG = { ...DEF, ...LS.get('bs_cfg_srv', {}) };
 if (!CFG.gsheet) CFG.gsheet = DEF.gsheet;
 if (!CFG.passHash) CFG.passHash = DEF.passHash;
-let OVR = LS.get('bs_ovr_srv', {});            // ajustes por producto: usd, stock, hidden, img, imgs{}, video
+let OVR = LS.get('bs_ovr_srv', {});
+if (!LS.get('bs_mig2', 0)) { LS.set('bs_mig2', 1); if (Object.keys(OVR).length) LS.set('bs_ovr_old', OVR); }            // ajustes por producto: usd, stock, hidden, img, imgs{}, video
 let cart = LS.get('bs_cart', []);
 let favs = LS.get('bs_favs', []);
 let myOrders = LS.get('bs_orders', []);
@@ -596,14 +597,18 @@ async function addProof(file) {
 }
 const payNow = () => { const t = cartTotal(); return ck.pct === 50 ? Math.ceil(t / 2) : t; };
 
-async function sendSheet(d) {
-  if (!CFG.gsheet || !/^https:\/\/script\.google\.com\//.test(CFG.gsheet)) return false;
+/* servidor propio de la tienda (Netlify): guarda pedidos, comprobantes, precios y fotos */
+async function sendSheet(d, full) {
+  if (!CFG.gsheet) return false;
   const body = JSON.stringify(d);
   try {
-    await Promise.race([fetch(CFG.gsheet, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body }), new Promise(r => setTimeout(r, 9000))]);
-    return true;
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 30000);
+    const r = await fetch(CFG.gsheet, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, signal: ctl.signal });
+    clearTimeout(t);
+    const j = await r.json().catch(() => ({}));
+    return full ? j : !!j.ok;
   } catch (e) {
-    try { return navigator.sendBeacon(CFG.gsheet, new Blob([body], { type: 'text/plain' })); } catch (x) { return false; }
+    try { return navigator.sendBeacon(CFG.gsheet, new Blob([body], { type: 'text/plain' })) && !full; } catch (x) { return false; }
   }
 }
 async function confirmOrder() {
@@ -618,7 +623,7 @@ async function confirmOrder() {
   let synced = false;
   if (db) { try { await db.doc('orders/' + code).set(o); synced = true; } catch (e) {} }
   o.synced = synced;
-  if (CFG.gsheet && /^https:\/\/script\.google\.com\//.test(CFG.gsheet)) {
+  if (CFG.gsheet) {
     const body = { ...o, proofs: (ck.proofs || []).map(p => p.data) };
     addPending(body);
     await sendSheet(body);
@@ -668,17 +673,12 @@ const vFavs = () => { const l = favs.map(id => PM[id]).filter(Boolean); return `
 
 /* ============ servidor: tu hoja de Google (Apps Script) ============ */
 /* Lee con JSONP (etiqueta script) y escribe con POST. Sin servidor propio y gratis. */
-function jsonp(params, ms = 20000) {
-  return new Promise((res, rej) => {
-    if (!CFG.gsheet) return rej(new Error('sin conexión'));
-    const cb = '__bs' + Date.now() + Math.floor(Math.random() * 1e5), s = document.createElement('script');
-    const done = () => { clearTimeout(t); try { delete window[cb]; } catch (e) { window[cb] = undefined; } s.remove(); };
-    const t = setTimeout(() => { done(); rej(new Error('tiempo')); }, ms);
-    window[cb] = d => { done(); res(d); };
-    s.onerror = () => { done(); rej(new Error('red')); };
-    s.src = CFG.gsheet + '?' + new URLSearchParams({ ...params, cb });
-    document.head.appendChild(s);
-  });
+async function jsonp(params, ms = 20000) {
+  if (!CFG.gsheet) throw new Error('sin conexión');
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(CFG.gsheet + '?' + new URLSearchParams(params), { signal: ctl.signal, cache: 'no-store' }); return await r.json(); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'tiempo' : 'red'); }
+  finally { clearTimeout(t); }
 }
 const akey = () => SS.get('bs_akey') || '';
 const SRV_CFG = ['rate', 'markup', 'round', 'wa', 'banner', 'qr'];
@@ -690,7 +690,10 @@ function applyStore(d) {
   return true;
 }
 async function syncStore(force) {
-  try { const d = await jsonp({ a: 'tienda' }); if (applyStore(d)) { srv.store = 'ok'; softRender(force); } else srv.store = 'old'; }
+  try { const d = await jsonp({ a: 'tienda' });
+    const mine = LS.get('bs_ovr_old', {});   // cambios de precio/foto hechos antes del servidor nuevo
+    if (d && d.ok && akey() && Object.keys(mine).length) { LS.set('bs_ovr_old', {}); for (const [id, v] of Object.entries(mine)) if (!(d.ovr || {})[id]) { const w = { ...v }; if (typeof w.img === 'string' && w.img.startsWith('data:')) delete w.img; delete w.video; await sendSheet({ a: 'ovr', k: akey(), id, v: w }); d.ovr = { ...(d.ovr || {}), [id]: w }; } }
+    if (applyStore(d)) { srv.store = 'ok'; softRender(force); } else srv.store = 'old'; }
   catch (e) { srv.store = 'off'; }
 }
 /* pedidos enviados que aún no aparecen en la hoja: se reintentan solos */
@@ -714,6 +717,12 @@ async function flushPending() {
   pendBusy = false;
 }
 async function syncStatuses() {
+  if (!LS.get('bs_resc1', 0)) {   // una vez: pedidos hechos antes del servidor nuevo
+    LS.set('bs_resc1', 1);
+    const l = LS.get('bs_pend', []), have = new Set(l.map(x => x.b.code));
+    myOrders.filter(o => o.code && !have.has(o.code) && !/PRUEBA/.test(o.code)).forEach(o => { const pr = proofSrc(o); l.push({ b: { ...o, proofs: pr.startsWith('data:') ? [pr] : [], note: ((o.note || '') + (pr ? '' : ' [Pedido anterior: pídele la foto del comprobante por WhatsApp]')).trim() }, n: 0 }); });
+    try { localStorage.setItem('bs_pend', JSON.stringify(l)); } catch (e) {}
+  }
   const codes = myOrders.map(o => o.code).filter(c => c && !/PRUEBA/.test(c)).slice(0, 30); if (!codes.length) return;
   try {
     const d = await jsonp({ a: 'estado', codes: codes.join(',') });
@@ -731,7 +740,7 @@ async function syncStatuses() {
 const srv = { store: '', orders: '', ordersAt: 0, err: '' };
 
 /* ============ panel de administración ============ */
-const ATABS = { pedidos: ['Ver pedidos', '🧾'], productos: ['Productos y precios', '💄'], ajustes: ['Ajustes', '⚙️'], conexion: ['Conexión', '🔗'] };
+const ATABS = { pedidos: ['Ver pedidos', '🧾'], productos: ['Productos y precios', '💄'], ajustes: ['Ajustes', '⚙️'] };
 function vAdmin() {
   if (SS.get('bs_admin') !== '1') return `<div class="alogin"><div class="alcard"><div class="allogo">B<i></i></div><h1>Panel de administración</h1><p class="mut">Beauty Store Bolivia · solo para la dueña de la tienda</p>
 <form id="loginF"><label class="sm" style="font-weight:700">Contraseña<input type="password" id="apass" autocomplete="current-password" style="margin-top:6px"></label><button class="btn block" style="margin-top:14px">Entrar</button><p class="xs" id="aerr" style="margin:10px 0 0;color:var(--red2)"></p></form>
@@ -745,24 +754,33 @@ function vAdmin() {
 <div id="apane">${st.atab === 'productos' ? aProducts() : st.atab === 'ajustes' ? aSettings() : st.atab === 'conexion' ? aConn() : aOrders()}</div></section></div>`;
 }
 function srvLine() {
-  if (!CFG.gsheet) return '⚠️ Sin conexión: los pedidos de tus clientas no llegan. Revisa la pestaña Conexión.';
-  if (srv.orders === 'old') return '⚠️ Tu hoja tiene el código antiguo. Ve a Conexión y actualízalo (2 minutos) para ver aquí los pedidos de todas tus clientas.';
-  if (srv.orders === 'key') return '⚠️ La clave del código no coincide. Ve a Conexión, copia el código otra vez y actualízalo.';
-  if (srv.orders === 'off') return '⚠️ Los pedidos de tus otras clientas aún no llegan aquí: falta un paso (ve a Conexión).';
-  if (srv.orders === 'ok') return '✓ Conectado · pedidos de todas tus clientas, desde cualquier celular · actualizado ' + new Date(srv.ordersAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
-  return 'Conectando con tu hoja…';
+  if (srv.orders === 'ok') return '✓ Conectado · pedidos de todas tus clientas, desde cualquier celular · se actualiza solo · ' + new Date(srv.ordersAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
+  if (srv.orders === 'key') return '⚠️ Tu sesión no es válida. Toca Salir y vuelve a entrar con tu contraseña.';
+  if (srv.orders === 'old' || srv.orders === 'off') return '⚠️ Sin conexión con el servidor de tu tienda. Toca Actualizar.';
+  return 'Conectando…';
 }
 async function loadOrders() {
   if (!CFG.gsheet || srv.loading) return;
   srv.orders = srv.orders || 'loading'; srv.loading = true; srv.tried = Date.now();
   try {
     const d = await jsonp({ a: 'pedidos', k: akey() });
-    if (d && d.ok && Array.isArray(d.pedidos)) { const nw = adminOrders && srv.orders === 'ok' ? d.pedidos.filter(o => !adminOrders.some(x => x.code === o.code)).length : 0; if (nw) toast(nw === 1 ? '🛍️ ¡Llegó un pedido nuevo!' : `🛍️ ¡Llegaron ${nw} pedidos nuevos!`); adminOrders = d.pedidos; srv.orders = 'ok'; srv.ordersAt = Date.now(); }
+    if (d && d.ok && Array.isArray(d.pedidos)) { rescueLocal(d.pedidos); const nw = adminOrders && srv.orders === 'ok' ? d.pedidos.filter(o => !adminOrders.some(x => x.code === o.code)).length : 0; if (nw) toast(nw === 1 ? '🛍️ ¡Llegó un pedido nuevo!' : `🛍️ ¡Llegaron ${nw} pedidos nuevos!`); adminOrders = d.pedidos; srv.orders = 'ok'; srv.ordersAt = Date.now(); }
     else if (d && d.error === 'clave') srv.orders = 'key';
     else srv.orders = 'old';
   } catch (e) { srv.orders = e && e.message === 'tiempo' ? 'old' : 'off'; }
   srv.loading = false; if (adminOrders === null && srv.orders !== 'ok') adminOrders = [];
   if (cur() === 'admin') softRender(true);
+}
+/* pedidos guardados solo en este celular (de antes del servidor): se suben solos */
+let rescued = false;
+async function rescueLocal(srvList) {
+  if (rescued) return; rescued = true;
+  const have = new Set(srvList.map(o => o.code));
+  for (const o of [...allOrdersLocal, ...myOrders]) if (o.code && !have.has(o.code) && !/PRUEBA/.test(o.code)) {
+    have.add(o.code); const pr = proofSrc(o);
+    await sendSheet({ ...o, proofs: pr.startsWith('data:') ? [pr] : [], note: ((o.note || '') + (pr ? '' : ' [Pedido anterior: pídele la foto del comprobante por WhatsApp]')).trim() });
+  }
+  setTimeout(loadOrders, 3000);
 }
 function ordersList() {
   const m = new Map();
@@ -776,7 +794,7 @@ function aOrders() {
   const l = f === 'todos' ? all : all.filter(o => o.status === f);
   const pend = all.filter(o => o.status === 'Por verificar');
   const sold = all.filter(o => o.status !== 'Cancelado').reduce((s, o) => s + (+o.toPay || 0), 0), rest = all.filter(o => o.status !== 'Cancelado' && o.status !== 'Entregado').reduce((s, o) => s + (+o.rest || 0), 0);
-  const warn = srv.orders === 'old' || srv.orders === 'key' || srv.orders === 'off' ? `<div class="box" style="border:2px solid #e0a100;background:#fff8e6;margin-bottom:14px"><b>⚠️ Los pedidos de tus clientas todavía no llegan a este panel.</b><p class="sm" style="margin:6px 0 10px">Falta actualizar el código de tu hoja de Google (una sola vez). Sin eso, los pedidos nuevos no se registran aquí.</p><button class="btn" data-act="atab" data-v="conexion">Ver los pasos</button></div>` : '';
+  const warn = srv.orders === 'old' || srv.orders === 'key' || srv.orders === 'off' ? `<div class="box" style="border:2px solid #e0a100;background:#fff8e6;margin-bottom:14px"><b>⚠️ No pude conectar con el servidor de tu tienda.</b><p class="sm" style="margin:6px 0 10px">Revisa tu internet y toca Actualizar. Los pedidos no se pierden: quedan guardados y aparecen aquí en cuanto vuelva la conexión.</p><button class="btn" data-act="areload">Actualizar</button></div>` : '';
   return `${warn}<div class="kpis"><div><b>${all.length}</b><span class="sm mut">pedidos</span></div><div><b style="color:var(--red2)">${pend.length}</b><span class="sm mut">por verificar</span></div><div><b>${fmt(sold)}</b><span class="sm mut">cobrado por QR</span></div><div><b>${fmt(rest)}</b><span class="sm mut">saldos por cobrar</span></div></div>
 <div class="ofil">${['todos', ...STATES].map(s => `<button class="chip ${f === s ? 'on' : ''}" data-act="ofil" data-v="${s}">${s === 'todos' ? 'Todos' : s}</button>`).join('')}</div>
 ${adminOrders === null && CFG.gsheet ? '<div class="ocards"><div class="ocard sk"></div><div class="ocard sk"></div></div>' : l.length ? `<div class="ocards">${l.map(oCard).join('')}</div>` : `<div class="box"><p style="margin:0">${all.length ? 'No hay pedidos con este estado.' : 'Aún no hay pedidos. Cuando una clienta confirme su pago, aparecerá aquí con su nombre, celular, productos y comprobante.'}</p></div>`}`;
@@ -988,8 +1006,8 @@ async function saveCfg(patch) {
 }
 async function uploadImg(file, id, max = 1100) {
   const c = await compress(file, max, .82);
-  const ok = await sendSheet({ a: 'img', k: akey(), id, data: c.data });
-  return ok ? c.data : '';
+  const r = await sendSheet({ a: 'img', k: akey(), id, data: c.data }, true);
+  return r && r.ok ? (r.url || c.data) : '';
 }
 function subOrders() { if (!srv.loading && Date.now() - (srv.tried || 0) > 30000) loadOrders(); }
 
@@ -1554,7 +1572,7 @@ function after() {
   if (lf) lf.addEventListener('submit', async e => {
     e.preventDefault(); const v = $('#apass').value;
     const target = CFG.passHash;
-    if (await sha(v) === target) { SS.set('bs_admin', '1'); SS.set('bs_akey', await sha('bs-admin:' + v)); adminOrders = null; render(); } else $('#aerr').textContent = 'Contraseña incorrecta.';
+    if (await sha(v) === target) { SS.set('bs_admin', '1'); SS.set('bs_akey', await sha('bs-admin:' + v)); adminOrders = null; render(); syncStore(true); } else $('#aerr').textContent = 'Contraseña incorrecta.';
   });
 }
 /* ---------- movimiento: cabecera, progreso, fotos, capítulos, vuelo al carrito ---------- */
@@ -1733,7 +1751,7 @@ $('#yr').textContent = new Date().getFullYear();
 initChat();
 render();
 syncStore(); syncStatuses(); setTimeout(flushPending, 3000);
-setInterval(() => { if (cur() === 'admin' && SS.get('bs_admin') === '1' && (st.atab || 'pedidos') === 'pedidos' && !document.hidden && !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) loadOrders(); }, 20000);
+setInterval(() => { if (cur() === 'admin' && SS.get('bs_admin') === '1' && (st.atab || 'pedidos') === 'pedidos' && !document.hidden && !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) loadOrders(); }, 45000);
 (async () => {
   try {
     if (!window.claude || !window.claude.use) return;
