@@ -946,15 +946,15 @@ function aTry() {
   const p = PM[T.pid], c = p.opts[T.i].hex;
   return `<div class="tryon"><div><h1 style="margin:0">Probador virtual</h1><p class="sm mut" style="margin:4px 0 0">Elige un producto y un tono. Usa la modelo, tu foto o la cámara.</p></div>
 <div class="tmodes">${['Labios', 'Mejillas', 'Base'].map(m => `<button class="${T.mode === m ? 'on' : ''}" data-act="tmode" data-v="${m}">${m === 'Mejillas' ? 'Rubor' : m}</button>`).join('')}</div>
+<div class="tcams"><button class="tcam main ${T.live ? 'on' : ''}" data-act="tlive">${IC.cam.replace('<svg', '<svg width="20" height="20"')}<span>${T.live ? 'Cámara activa' : 'Cámara en vivo'}</span></button><label class="tcam"><input type="file" accept="image/*" capture="user" data-in="tphoto" hidden><span>Tomar foto</span></label><label class="tcam"><input type="file" accept="image/*" data-in="tphoto" hidden><span>Galería</span></label></div>
+${T.loading ? '<p class="sm" style="margin:0;color:var(--red);text-align:center">Cargando tu foto…</p>' : ''}
 <div class="tbox" id="tbox">${T.photo || T.live ? '<canvas id="tcv" width="600" height="800"></canvas>' : faceSVG(T.mode === 'Labios' && !T.before ? c : null, T.mode === 'Mejillas' && !T.before ? c : null, T.mode === 'Base' && !T.before ? c : null, T.inten)}
-${T.photo && !T.live ? `<div class="hint">${T.mode === 'Labios' ? (T.lips ? 'Toca otra vez para mover el color' : 'Toca el centro de tus labios') : T.mode === 'Mejillas' ? (T.cheeks.length < 2 ? `Toca tu mejilla ${T.cheeks.length ? 'derecha' : 'izquierda'}` : 'Listo. Toca para volver a marcar') : 'El tono se aplica en todo el rostro'}</div>` : ''}
+${T.live ? `<div class="hint">${T.mode === 'Base' ? 'El tono se aplica en todo el rostro' : 'Toca tus ' + (T.mode === 'Labios' ? 'labios' : 'mejillas') + ' para ubicar el color'}</div>` : ''}${T.photo && !T.live ? `<div class="hint">${T.mode === 'Labios' ? (T.lips ? 'Toca otra vez para mover el color' : 'Toca el centro de tus labios') : T.mode === 'Mejillas' ? (T.cheeks.length < 2 ? `Toca tu mejilla ${T.cheeks.length ? 'derecha' : 'izquierda'}` : 'Listo. Toca para volver a marcar') : 'El tono se aplica en todo el rostro'}</div>` : ''}
 <button class="cmp" data-act="before">${T.before ? 'Ver con tono' : 'Antes / después'}</button></div>
 <div class="tprods">${l.map(x => `<button class="${x.id === T.pid ? 'on' : ''}" data-act="tprod" data-id="${x.id}"><span class="xs mut">${esc(BR[x.brand].name)}</span><br>${esc(x.name.length > 26 ? x.name.slice(0, 25) + '…' : x.name)}</button>`).join('')}</div>
 <div><b class="sm">${esc(p.opts[T.i].n)}</b><div class="opts">${p.opts.map((o, j) => `<button class="sw ${j === T.i ? 'on' : ''}" style="background:${o.hex}" data-act="topt" data-i="${j}" aria-label="${esc(o.n)}"></button>`).join('')}</div></div>
 <label class="range">Intensidad<input type="range" min="0.2" max="1" step="0.05" value="${T.inten}" data-in="tinten"></label>
 ${T.photo && T.mode === 'Labios' ? `<label class="range">Tamaño<input type="range" min="0.5" max="1.8" step="0.05" value="${T.size}" data-in="tsize"></label>` : ''}
-<div class="buy3"><label class="btn dark" style="cursor:pointer">${IC.cam.replace('<svg', '<svg width="20" height="20"')}Tomar foto<input type="file" accept="image/*" capture="user" data-in="tphoto" hidden></label><label class="btn ghost" style="cursor:pointer">Galería<input type="file" accept="image/*" data-in="tphoto" hidden></label><button class="btn ghost" data-act="tlive">${T.live ? 'Cámara activa' : 'Cámara en vivo'}</button></div>
-${T.loading ? '<p class="sm" style="margin:0;color:var(--red)">Cargando tu foto…</p>' : ''}
 ${T.photo || T.live ? `<button class="btn ghost" data-act="tmodel">Volver a la modelo</button>` : ''}
 <div class="buy2"><button class="btn" data-act="add" data-id="${p.id}" data-i="${T.i}">Añadir · ${fmt(priceOf(p, T.i))}</button><a class="btn ghost" href="#app-p-${p.id}" data-act="tryp" data-id="${p.id}" data-i="${T.i}">Ver producto</a></div>
 <p class="xs mut">Tu foto se procesa solo en tu celular; no se sube a ningún lado.</p></div>`;
@@ -970,13 +970,13 @@ function drawTry() {
   const c = PM[T.pid].opts[T.i].hex, a = T.inten;
   x.save(); x.filter = 'blur(3px)';
   if (T.mode === 'Labios') {
-    const lp = T.live ? { x: W / 2, y: H * .7 } : T.lips; if (!lp) { x.restore(); return; }
+    const lp = T.lips || (T.live ? { x: W / 2, y: H * .68 } : null); if (!lp) { x.restore(); return; }
     const w = 150 * T.size, h = w * .42, cx = lp.x, cy = lp.y;
     const path = () => { x.beginPath(); x.moveTo(cx - w / 2, cy); x.bezierCurveTo(cx - w * .3, cy - h * .55, cx - w * .12, cy - h * .6, cx, cy - h * .32); x.bezierCurveTo(cx + w * .12, cy - h * .6, cx + w * .3, cy - h * .55, cx + w / 2, cy); x.bezierCurveTo(cx + w * .3, cy + h * .8, cx - w * .3, cy + h * .8, cx - w / 2, cy); x.closePath(); };
     x.globalCompositeOperation = 'multiply'; x.globalAlpha = a; x.fillStyle = c; path(); x.fill();
     x.globalCompositeOperation = 'soft-light'; x.globalAlpha = a * .6; path(); x.fill();
   } else if (T.mode === 'Mejillas') {
-    const pts = T.live ? [{ x: W * .32, y: H * .58 }, { x: W * .68, y: H * .58 }] : T.cheeks;
+    const pts = T.cheeks.length ? T.cheeks : T.live ? [{ x: W * .32, y: H * .58 }, { x: W * .68, y: H * .58 }] : [];
     x.filter = 'blur(18px)'; x.globalCompositeOperation = 'multiply';
     pts.forEach(pt => { const g = x.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 70); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); x.globalAlpha = a * .75; x.fillStyle = g; x.beginPath(); x.ellipse(pt.x, pt.y, 80, 55, 0, 0, 7); x.fill(); });
   } else {
@@ -1001,12 +1001,13 @@ const inFrame = (() => { try { return window.self !== window.top; } catch (e) { 
 async function startLive() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Este navegador no permite la cámara en vivo. Usa “Tomar foto”.'); return; }
   try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
-    const v = document.createElement('video'); v.id = 'tvid'; v.playsInline = true; v.muted = true; v.srcObject = s; v.style.display = 'none'; document.body.appendChild(v); await v.play();
+    stopLive(); T.photo = null; T.lips = null; T.cheeks = [];
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false });
+    const v = document.createElement('video'); v.id = 'tvid'; v.playsInline = true; v.muted = true; v.srcObject = s; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.autoplay = true; v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.appendChild(v); await v.play();
     T.live = s; softRender();
     const loop = () => { if (!T.live) return; drawTry(); liveLoop = requestAnimationFrame(loop); }; loop();
   } catch (e) {
-    toast(inFrame ? 'Aquí dentro de Claude el navegador bloquea la cámara en vivo. Usa “Tomar foto”; en la versión publicada (GitHub Pages) la cámara en vivo funciona.' : 'No pude abrir la cámara. Revisa que le diste permiso al navegador y vuelve a intentar, o usa “Tomar foto”.');
+    toast(inFrame ? 'Aquí dentro de Claude el navegador bloquea la cámara en vivo. Usa “Tomar foto”; en la versión publicada (GitHub Pages) la cámara en vivo funciona.' : 'No pude abrir la cámara. Si abriste el enlace desde WhatsApp, Instagram o TikTok, ábrelo en Safari o Chrome y toca “Permitir”. También puedes usar “Tomar foto”.');
   }
 }
 function stopLive() { if (T.live) { T.live.getTracks().forEach(t => t.stop()); T.live = null; cancelAnimationFrame(liveLoop); const v = $('#tvid'); if (v) v.remove(); } }
@@ -1333,7 +1334,7 @@ document.addEventListener('change', async e => {
   else if (k === 'alb') { const b = el.dataset.k; alerts.brands = el.checked ? [...new Set([...alerts.brands, b])] : alerts.brands.filter(x => x !== b); LS.set('bs_alerts', alerts); if (el.checked) push('Siguiendo a ' + BR[b].name, 'Te avisaremos cuando lleguen novedades.'); }
 });
 document.addEventListener('pointerdown', e => {
-  const cv = e.target.closest('#tcv'); if (!cv || T.live) return;
+  const cv = e.target.closest('#tcv'); if (!cv) return;
   const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * cv.width, y = (e.clientY - r.top) / r.height * cv.height;
   if (T.mode === 'Labios') T.lips = { x, y };
   else if (T.mode === 'Mejillas') T.cheeks = T.cheeks.length >= 2 ? [{ x, y }] : [...T.cheeks, { x, y }];

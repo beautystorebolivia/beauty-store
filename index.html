@@ -793,6 +793,15 @@ img.rcing{filter:blur(3px) saturate(.4);transition:filter .3s}img.rcd{animation:
 .screen .stories .ring{animation:ringspin 6s linear infinite;background:conic-gradient(from 0deg,#d42f55,#ffb3c4,#5a0f25,#d42f55)}.screen .stories .ring>div{animation:ringspin 6s linear infinite reverse}.stories .ring div img{width:100%;height:100%;object-fit:cover}
 @keyframes ringspin{to{transform:rotate(360deg)}}
 .screen .abanner{box-shadow:0 18px 30px -22px rgba(90,15,37,.7)}
+.tcams{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px}
+.tcam{display:flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:8px 10px;border-radius:16px;border:1.5px solid rgba(214,51,96,.35);background:rgba(255,255,255,.06);color:inherit;font:inherit;font-weight:700;font-size:14px;cursor:pointer;text-align:center;transition:transform .15s,background .2s}
+.tcam:active{transform:scale(.96)}
+.tcam.main{background:linear-gradient(135deg,#d63360,#8c1238);border-color:transparent;color:#fff;box-shadow:0 8px 22px rgba(214,51,96,.35)}
+.tcam.main.on{background:#1f9d55}
+.tbox{width:min(100%,calc(58vh*.75));max-width:100%;margin-inline:auto}
+.tbox .cmp{top:10px;bottom:auto;right:10px;min-height:34px;padding:6px 12px;font-size:12px;box-shadow:0 4px 14px rgba(0,0,0,.15)}
+.tbox .hint{top:auto;bottom:10px;pointer-events:none}
+@media (max-width:560px){.tcam{font-size:13px;padding:8px 6px}.tbox{width:min(100%,calc(46svh*.75))}.tryon>div:first-child p{display:none}}
 @media (prefers-reduced-motion:reduce){.wd>span,[data-in1],.xstage,.pc,.ctile{animation:none!important;opacity:1!important;transform:none!important}.mtrack{animation:none}.rsplit .bar i{width:50%}.pst{transition:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
