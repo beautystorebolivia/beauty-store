@@ -844,8 +844,17 @@ function autorizar() {
 }
 function probar() { nuevo_({ code: 'BS-PRUEBA', ts: Date.now(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba' }); }
 
+// La hoja de pedidos: sirve aunque el código no esté dentro de una hoja (la crea sola la primera vez)
+function libro_() {
+  const p = props_(), id = p.getProperty('ssid');
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) {} }
+  let ss = null; try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) {}
+  if (!ss) ss = SpreadsheetApp.create('Pedidos Beauty Store');
+  p.setProperty('ssid', ss.getId());
+  return ss;
+}
 function hoja_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = libro_();
   let sh = ss.getSheetByName('Pedidos');
   let viejos = [];
   if (sh && sh.getLastRow() > 0 && sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].length !== COLS.length) {
