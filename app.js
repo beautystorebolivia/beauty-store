@@ -764,7 +764,13 @@ async function syncStatuses() {
   try {
     const d = await jsonp({ a: 'estado', codes: codes.join(',') });
     if (!d || !d.ok || !d.estados) return;
-    let ch = false; myOrders = myOrders.map(o => d.estados[o.code] && d.estados[o.code] !== o.status ? (ch = true, { ...o, status: d.estados[o.code] }) : o);
+    const pg = d.pagos || {};
+    let ch = false; myOrders = myOrders.map(o => {
+      let n = o;
+      if (d.estados[o.code] && d.estados[o.code] !== o.status) n = { ...n, status: d.estados[o.code] };
+      const q = pg[o.code]; if (q && q[0] !== '' && q[0] != null && (+q[0] !== +o.toPay || +q[1] !== +o.rest)) n = { ...n, toPay: +q[0], rest: +q[1] || 0 };
+      if (n !== o) ch = true; return n;
+    });
     if (ch) { LS.set('bs_orders', myOrders); softRender(true); }
   } catch (e) {}
 }
@@ -823,14 +829,15 @@ ${adminOrders === null && CFG.gsheet ? '<div class="ocards"><div class="ocard sk
 function oCard(o) {
   const ph = String(o.phone || '').replace(/\D/g, '').replace(/^591/, '');
   const pr = (o.proofs && o.proofs.length ? o.proofs : [proofSrc(o)]).filter(Boolean);
-  const need = +o.toPay || 0, det = o.paidDetected;
-  const chk = o.paidClaim ? `<span class="ochk q">La clienta dice que pagó completo (se leyó ${det ? fmt(+det) : 'otro monto'}) · revísalo</span>` : det === undefined || det === null || det === '' ? '<span class="ochk q">Revisa el monto en el comprobante</span>' : +det + .5 >= need ? `<span class="ochk ok">Comprobante: ${fmt(+det)} ✓</span>` : `<span class="ochk bad">Comprobante: ${fmt(+det)} · falta ${fmt(need - det)}</span>`;
+  const need = +o.toPay || 0, det = o.paidDetected, exp = o.pct == 50 ? Math.ceil((+o.total || 0) / 2) : (+o.total || 0);
+  const chk = o.paidClaim ? `<span class="ochk q">La clienta dice que pagó completo (se leyó ${det ? fmt(+det) : 'otro monto'}) · revísalo</span>` : det === undefined || det === null || det === '' ? '<span class="ochk q">Revisa el monto en el comprobante</span>' : +det + .5 >= exp ? `<span class="ochk ok">Comprobante: ${fmt(+det)} ✓</span>` : `<span class="ochk bad">Comprobante: ${fmt(+det)} · menos de lo esperado (${fmt(exp)})</span>`;
   const msg = `Hola ${String(o.name || '').split(' ')[0]}, te escribo de Beauty Store por tu pedido ${o.code}. `;
   return `<article class="ocard st-${norm(o.status || '').replace(/\s+/g, '-')}">
 <div class="oh"><div><b>${esc(o.code)}</b><small>${esc(o.date || '')} · ${esc(o.src || '')}</small></div><span class="motag ${o.pct == 50 ? 'res' : 'buy'}">${o.pct == 50 ? 'Reserva 50%' : 'Compra 100%'}</span></div>
 <div class="ocl"><b>${esc(o.name)}</b><a href="https://wa.me/591${esc(ph)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" class="owa">${IC.wa} ${esc(o.phone)}</a>${o.note ? `<small>${esc(o.note)}</small>` : ''}</div>
 <div class="oit">${(o.items || []).map(x => { const p = PM[x.id]; const u = p && imgFor(p); return `<div>${u ? `<img src="${esc(u)}" alt="">` : '<span class="ph"></span>'}<span>${esc(x.qty)}× ${esc(x.name)}<small>${esc(x.opt || '')}</small></span></div>`; }).join('')}</div>
-<div class="omn"><div><span>Total</span><b>${fmt(+o.total || 0)}</b></div><div><span>Pagó</span><b>${fmt(need)}</b></div>${+o.rest ? `<div><span>Saldo</span><b>${fmt(+o.rest)}</b></div>` : ''}</div>
+<div class="omn"><div><span>Total</span><b>${fmt(+o.total || 0)}</b></div><div><span>Pagó (Bs)</span><input class="opaid" type="number" min="0" step="1" inputmode="numeric" value="${esc(String(need))}" data-in="opaid" data-code="${esc(o.code)}" data-total="${esc(String(+o.total || 0))}" aria-label="Cuánto pagó"></div><div><span>Saldo</span><b data-saldo="${esc(o.code)}">${fmt(Math.max(0, (+o.total || 0) - need))}</b></div></div>
+<small class="xs mut ohint">¿Pagó otro monto? Corrige "Pagó" y el saldo se calcula solo; tu clienta lo ve en Mis pedidos.</small>
 ${chk}
 <div class="opr">${pr.length ? pr.map(u => `<img src="${esc(u)}" alt="Comprobante" data-act="zoom" data-src="${esc(u)}">`).join('') : '<span class="xs mut">Sin comprobante</span>'}</div>
 <label class="ost">Estado<select data-in="ostatus" data-code="${esc(o.code)}">${STATES.map(s => `<option ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></article>`;
@@ -888,6 +895,8 @@ function pedidos_() {
   return sh.getRange(2, 1, n, COLS.length).getValues().map(r => {
     let d = {}; try { d = JSON.parse(r[14] || '{}'); } catch (e) {}
     d.status = r[11] || d.status || 'Por verificar';
+    if (r[7] !== '' && !isNaN(+r[7])) d.toPay = +r[7];
+    if (r[8] !== '' && !isNaN(+r[8])) d.rest = +r[8];
     return d;
   }).filter(d => d.code).reverse();
 }
@@ -896,9 +905,9 @@ function doGet(e) {
   try {
     if (p.a === 'pedidos') { clave_(p.k); return salida_({ ok: true, pedidos: pedidos_() }, p.cb); }
     if (p.a === 'estado') {
-      const want = String(p.codes || '').split(',').slice(0, 40), m = {};
-      pedidos_().forEach(o => { if (want.indexOf(o.code) >= 0) m[o.code] = o.status; });
-      return salida_({ ok: true, estados: m }, p.cb);
+      const want = String(p.codes || '').split(',').slice(0, 40), m = {}, pg = {};
+      pedidos_().forEach(o => { if (want.indexOf(o.code) >= 0) { m[o.code] = o.status; pg[o.code] = [o.toPay, o.rest]; } });
+      return salida_({ ok: true, estados: m, pagos: pg }, p.cb);
     }
     if (p.a === 'tienda') {
       const all = props_().getProperties(), ovr = {};
@@ -914,6 +923,7 @@ function doPost(e) {
   const lock = LockService.getScriptLock(); lock.waitLock(25000);
   try {
     if (d.a === 'estado') { clave_(d.k); estado_(d.code, d.status); }
+    else if (d.a === 'pago') { clave_(d.k); pago_(d.code, +d.paid); }
     else if (d.a === 'ovr') { clave_(d.k); guardar_('ovr_' + d.id, d.v, 'img'); }
     else if (d.a === 'cfg') { clave_(d.k); guardar_('cfg', d.v, 'qr'); }
     else if (d.a === 'img') {
@@ -960,6 +970,15 @@ function estado_(code, s) {
   const sh = hoja_(), n = sh.getLastRow() - 1; if (n < 1) return;
   const codes = sh.getRange(2, 1, n, 1).getValues();
   for (let i = 0; i < n; i++) if (codes[i][0] === code) { sh.getRange(i + 2, 12).setValue(s); return; }
+}
+function pago_(code, paid) {
+  if (!(paid >= 0)) return;
+  const sh = hoja_(), n = sh.getLastRow() - 1; if (n < 1) return;
+  const codes = sh.getRange(2, 1, n, 1).getValues();
+  for (let i = 0; i < n; i++) if (codes[i][0] === code) {
+    const total = +sh.getRange(i + 2, 6).getValue() || 0;
+    sh.getRange(i + 2, 8, 1, 2).setValues([[paid, Math.max(0, Math.round((total - paid) * 100) / 100)]]); return;
+  }
 }`;
 function aConn() {
   const ok = srv.orders === 'ok';
@@ -1699,6 +1718,15 @@ document.addEventListener('change', async e => {
     $('#apane').innerHTML = aProducts();
   }
   else if (k === 'qrimg' && el.files[0]) { toast('Subiendo QR…'); const u = await uploadImg(el.files[0], '_qr', 900); if (u) { CFG = { ...CFG, qr: u }; render(true); toast('QR guardado'); setTimeout(() => syncStore(), 8000); } else toast('No se pudo subir el QR.'); }
+  else if (k === 'opaid') {
+    const code = el.dataset.code, total = +el.dataset.total || 0, paid = Math.max(0, Math.round(+el.value || 0));
+    const rest = Math.max(0, total - paid), fix = o => o.code === code ? { ...o, toPay: paid, rest } : o;
+    allOrdersLocal = allOrdersLocal.map(fix); LS.set('bs_orders_all', allOrdersLocal);
+    if (adminOrders) adminOrders = adminOrders.map(fix);
+    const sb = document.querySelector(`[data-saldo="${CSS.escape(code)}"]`); if (sb) sb.textContent = fmt(rest);
+    const ok = await sendSheet({ a: 'pago', k: akey(), code, paid });
+    toast(ok ? `Guardado: pagó ${fmt(paid)} · saldo ${fmt(rest)}` : 'No se pudo guardar. Revisa tu internet.');
+  }
   else if (k === 'ostatus') {
     const code = el.dataset.code, s = el.value;
     allOrdersLocal = allOrdersLocal.map(o => o.code === code ? { ...o, status: s } : o); LS.set('bs_orders_all', allOrdersLocal);
