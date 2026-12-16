@@ -301,7 +301,7 @@ const socLinks = b => [['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['faceb
 let inApp = false;
 const L = h => '#' + (inApp ? (h === 'inicio' ? 'app' : 'app-' + h) : h);
 const st = { sel: {}, qty: 1, tab: 'desc', pv: 'foto', hshade: 0, f: { q: '', brand: '', cat: '', sort: 'pop' }, atab: 'pedidos', aq: '', abrand: '' };
-let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], override: false };
+let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [] };
 
 /* ============ componentes ============ */
 function card(p) {
@@ -552,10 +552,10 @@ ${s === 2 ? `<div class="box"><h3>2. ¿Cuánto quieres pagar hoy?</h3><div class
 ${s === 3 ? `<div class="box"><h3>3. Paga con QR</h3><div class="qrw"><img src="${esc(qrSrc)}" alt="Código QR de cobro de Beauty Store">
 <div><p class="mut sm" style="margin:0">Monto a pagar ${ck.pct === 50 ? '(50% de reserva)' : '(100%)'}</p><p class="topay">${fmt(pay)}</p>
 <ol class="sm" style="padding-left:18px;margin:10px 0"><li>Abre la app de tu banco y escanea el QR.</li><li>Escribe el monto exacto: <b>${fmt(pay)}</b>.</li><li>En la glosa pon tu nombre.</li><li>Sube aquí la foto o captura de tu comprobante.</li></ol></div></div>
-${(ck.proofs || []).length ? `<div class="prfs">${ck.proofs.map((p, k) => `<div class="prf"><img src="${p.data}" alt="Comprobante ${k + 1}"><span>${p.st === 'reading' ? 'Revisando…' : p.amt !== null ? fmt(p.amt) : 'Recibido ✓'}</span><button data-act="proofrm" data-i="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>` : ''}
+${(ck.proofs || []).length ? `<div class="prfs">${ck.proofs.map((p, k) => `<div class="prf"><img src="${p.data}" alt="Comprobante ${k + 1}"><span>Recibido ✓</span><button data-act="proofrm" data-i="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>` : ''}
 ${payBox(pay)}
-<label class="drop" style="margin-top:14px"><input type="file" accept="image/*" data-in="proof"><b>${(ck.proofs || []).length ? (payState(pay).k === 'short' ? 'Subir el comprobante de la diferencia' : 'Agregar otro comprobante') : 'Subir comprobante de pago'}</b><br><span class="sm mut">Foto o captura de pantalla · revisamos el monto automáticamente</span></label>
-<div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" data-act="ck" data-d="-1">Atrás</button><button class="btn" style="flex:1" data-act="confirm" ${['ok', 'okdec'].includes(payState(pay).k) ? '' : 'disabled'}>Confirmar pedido</button></div></div>` : ''}
+<label class="drop" style="margin-top:14px"><input type="file" accept="image/*" data-in="proof"><b>${(ck.proofs || []).length ? 'Agregar otro comprobante' : 'Subir comprobante de pago'}</b><br><span class="sm mut">Foto o captura de pantalla</span></label>
+<div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" data-act="ck" data-d="-1">Atrás</button><button class="btn" style="flex:1" data-act="confirm" ${payState().k === 'ok' ? '' : 'disabled'}>Confirmar pedido</button></div></div>` : ''}
 <div class="box"><h3>Tu pedido</h3>${cart.map(c => { const p = PM[c.id]; return `<div class="r" style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>${c.q}× ${esc(p.name)} · ${esc(p.opts[c.i].n)}</span><b>${fmt(priceOf(p, c.i) * c.q)}</b></div>`; }).join('')}
 <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:8px;padding-top:10px;font-weight:800"><span>Total</span><span>${fmt(t)}</span></div></div></div></div>`;
 }
@@ -585,82 +585,14 @@ async function compress(file, max = 1000, q = .72) {
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', q));
   return { data, blob };
 }
-/* ============ lector del monto del comprobante (Tesseract, archivos en /ocr) ============ */
-let OCRW = null;
-function loadScript(src) { return new Promise((r, j) => { const s = document.createElement('script'); s.src = src; s.onload = r; s.onerror = j; document.head.appendChild(s); }); }
-function ocrWorker() {
-  if (!OCRW) OCRW = (async () => {
-    if (!window.Tesseract) await loadScript('ocr/tesseract.min.js');
-    const base = new URL('ocr/', location.href).href;
-    return Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base + 'lang', gzip: true });
-  })().catch(e => { OCRW = null; throw e; });
-  return OCRW;
-}
-function parseAmount(t) {
-  const num = s => {
-    s = s.replace(/\s/g, '');
-    if (/^\d{1,3}([.,]\d{3})*[.,]\d{2}$/.test(s) || /^\d+[.,]\d{2}$/.test(s)) return parseFloat(s.slice(0, -3).replace(/[.,]/g, '') + '.' + s.slice(-2));
-    if (/^\d{1,5}$/.test(s)) return +s;
-    return NaN;
-  };
-  const KEY = /(monto|importe|total|pagad|pago|transferid|enviad|valor|cantidad|debitad)/i, CUR = /(bs\.?|bob)/i;
-  const BAD = /(fecha|hora|cuenta|cta\.?|nro|n[°º]|numero|número|operaci|transacci|c\.?i\.?\b|nit|tel|cel|referencia|c[oó]digo|comisi[oó]n|saldo|glosa)/i;
-  const out = [];
-  t.split(/\n+/).forEach(l => {
-    const re = /(\d{1,3}(?:[.,]\d{3})+[.,]\d{2}|\d+[.,]\d{2}|\d{1,5})(?![\d.,]*\d)/g;
-    const hasK = KEY.test(l), bad = BAD.test(l) && !/monto|importe/i.test(l); let m;
-    while ((m = re.exec(l))) {
-      const v = num(m[1]); if (!isFinite(v) || v <= 0 || v > 50000) continue;
-      const pre = l.slice(0, m.index), post = l.slice(m.index + m[1].length);
-      const near = /(bs\.?|bob)\s*$/i.test(pre) || /^\s*(bs|bob)\b/i.test(post);
-      if (/[\/:]\s*$/.test(pre) && !hasK && !near) continue;
-      if (/^\s*[\/:]/.test(post)) continue;
-      const sc = (hasK ? 3 : 0) + (near ? 3 : 0) + (CUR.test(l) ? 1 : 0) + (/[.,]\d{2}$/.test(m[1]) ? 2 : 0) - (bad ? 5 : 0);
-      out.push({ v, sc });
-    }
-  });
-  out.sort((a, b) => b.sc - a.sc || b.v - a.v);
-  return out.length && out[0].sc >= 3 ? out[0].v : null;
-}
-async function readAmount(dataUrl) {
-  try { const w = await ocrWorker(); const { data } = await w.recognize(dataUrl); return parseAmount(data.text || ''); }
-  catch (e) { return null; }
-}
-/* estado del pago: suma de comprobantes vs lo que debe pagar */
-function payState(pay) {
-  const l = ck.proofs || [];
-  if (!l.length) return { k: 'none' };
-  if (l.some(p => p.st === 'reading')) return { k: 'reading' };
-  const unknown = l.some(p => p.amt === null);
-  const sum = l.reduce((s, p) => s + (p.amt || 0), 0);
-  if (unknown || sum + .5 >= pay) return unknown ? { k: 'okdec' } : { k: 'ok', sum };
-  if (ck.override) return { k: 'okdec' };
-  return { k: 'short', sum, miss: Math.ceil(pay - sum) };
-}
-function payBox(pay, need) {
-  const s = payState(pay);
-  if (s.k === 'none') return '';
-  if (s.k === 'reading') return '<div class="payst read"><i class="spin"></i>Revisando el monto de tu comprobante…</div>';
-  if (s.k === 'ok') return `<div class="payst ok">✓ Monto del comprobante: <b>${fmt(s.sum)}</b>. ¡Todo bien! Ya puedes confirmar.</div>`;
-  if (s.k === 'okdec') return `<div class="payst ok">✓ Comprobante recibido. Ya puedes confirmar tu pedido; revisamos tu pago y te escribimos por WhatsApp.</div>`;
-  return `<div class="payst bad"><b>⚠️ El pago no está completo.</b> ${s.dec ? 'Escribiste' : 'Tu comprobante muestra'} <b>${fmt(s.sum)}</b>, pero ${ck.pct === 50 ? 'para reservar debes pagar al menos el 50%:' : 'el total es'} <b>${fmt(pay)}</b>. Te falta <b>${fmt(s.miss)}</b>.<br>Paga la diferencia con el mismo QR y sube ese segundo comprobante.<button class="lnkb" data-act="povr" style="display:block;margin-top:8px">Mi pago está completo, el monto se leyó mal</button></div>`;
-}
-function payAlert(pay) {
-  const s = payState(pay); if (s.k !== 'short') return;
-  $('#modalBody').innerHTML = `<div style="text-align:center"><div style="font-size:44px">⚠️</div><h2 style="margin:6px 0">Completa ${ck.pct === 50 ? 'el 50%' : 'tu pago'}, por favor</h2>
-<p class="mut">${s.dec ? 'Escribiste' : 'Tu comprobante muestra'} <b>${fmt(s.sum)}</b>. ${ck.pct === 50 ? 'Para reservar' : 'Para comprar'} debes pagar <b>${fmt(pay)}</b>.</p>
-<p style="font-size:22px;margin:8px 0"><b>Te falta ${fmt(s.miss)}</b></p><p class="sm mut">Paga la diferencia con el mismo QR y sube el segundo comprobante. Tu pedido se confirma cuando el pago esté completo.</p>
-<button class="btn block" data-act="close" style="margin-top:12px">Entendido, pagaré la diferencia</button><button class="lnkb" data-act="povrc" style="margin-top:12px">Mi pago está completo, el monto se leyó mal</button></div>`;
-  $('#modal').classList.add('open');
+/* comprobante: solo se recibe la foto; el monto lo revisa la dueña en su panel */
+function payState() { return (ck.proofs || []).length ? { k: 'ok' } : { k: 'none' }; }
+function payBox() {
+  return payState().k === 'ok' ? '<div class="payst ok">✓ Comprobante recibido. Ya puedes confirmar tu pedido; revisamos tu pago y te escribimos por WhatsApp.</div>' : '';
 }
 async function addProof(file) {
-  const pay = payNow();
   let c; try { c = await compress(file, 1400, .8); } catch (x) { toast('No se pudo leer la imagen. Intenta con otra.'); return; }
-  const p = { data: c.data, st: 'reading', amt: null };
-  ck.proofs = [...(ck.proofs || []), p]; softRender(true);
-  p.amt = await readAmount(c.data); p.st = 'done';
-  softRender(true);
-  payAlert(pay);
+  ck.proofs = [...(ck.proofs || []), { data: c.data }]; softRender(true);
 }
 const payNow = () => { const t = cartTotal(); return ck.pct === 50 ? Math.ceil(t / 2) : t; };
 
@@ -675,7 +607,7 @@ async function sendSheet(d) {
   }
 }
 async function confirmOrder() {
-  { const ps = payState(payNow()); if (!['ok', 'okdec'].includes(ps.k)) { payAlert(payNow()); return; } }
+  if (payState().k !== 'ok') { toast('Sube la foto de tu comprobante para confirmar.'); return; }
   const t = cartTotal(), pay = ck.pct === 50 ? Math.ceil(t / 2) : t, now = new Date();
   const code = 'BS-' + now.getFullYear().toString().slice(2) + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
   const o = { code, ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: ck.name.trim(), phone: ck.phone.trim(), note: ck.note.trim(), pct: ck.pct,
@@ -683,7 +615,6 @@ async function confirmOrder() {
     total: t, toPay: pay, rest: t - pay, status: 'Por verificar', src: inApp ? 'App' : 'Web', proof: '', proofData: '' };
   profile = { name: o.name, phone: o.phone }; LS.set('bs_profile', profile);
   const btn = document.querySelector('[data-act=confirm]'); if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
-  { const l = ck.proofs || []; o.paidDetected = l.length && l.every(p => p.amt !== null) ? Math.round(l.reduce((t, p) => t + p.amt, 0) * 100) / 100 : null; if (ck.override) o.paidClaim = true; }
   let synced = false;
   if (db) { try { await db.doc('orders/' + code).set(o); synced = true; } catch (e) {} }
   o.synced = synced;
@@ -693,7 +624,7 @@ async function confirmOrder() {
   const local = { ...o }; if (local.proofData && local.proofData.length > 150000) local.proofData = '';
   myOrders.unshift(local); LS.set('bs_orders', myOrders.slice(0, 40));
   allOrdersLocal.unshift(local); LS.set('bs_orders_all', allOrdersLocal.slice(0, 200));
-  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], override: false };
+  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [] };
   location.hash = L('pedido-' + code);
 }
 
@@ -829,16 +760,14 @@ ${adminOrders === null && CFG.gsheet ? '<div class="ocards"><div class="ocard sk
 function oCard(o) {
   const ph = String(o.phone || '').replace(/\D/g, '').replace(/^591/, '');
   const pr = (o.proofs && o.proofs.length ? o.proofs : [proofSrc(o)]).filter(Boolean);
-  const need = +o.toPay || 0, det = o.paidDetected, exp = o.pct == 50 ? Math.ceil((+o.total || 0) / 2) : (+o.total || 0);
-  const chk = o.paidClaim ? `<span class="ochk q">La clienta dice que pagó completo (se leyó ${det ? fmt(+det) : 'otro monto'}) · revísalo</span>` : det === undefined || det === null || det === '' ? '<span class="ochk q">Revisa el monto en el comprobante</span>' : +det + .5 >= exp ? `<span class="ochk ok">Comprobante: ${fmt(+det)} ✓</span>` : `<span class="ochk bad">Comprobante: ${fmt(+det)} · menos de lo esperado (${fmt(exp)})</span>`;
+  const need = +o.toPay || 0;
   const msg = `Hola ${String(o.name || '').split(' ')[0]}, te escribo de Beauty Store por tu pedido ${o.code}. `;
   return `<article class="ocard st-${norm(o.status || '').replace(/\s+/g, '-')}">
 <div class="oh"><div><b>${esc(o.code)}</b><small>${esc(o.date || '')} · ${esc(o.src || '')}</small></div><span class="motag ${o.pct == 50 ? 'res' : 'buy'}">${o.pct == 50 ? 'Reserva 50%' : 'Compra 100%'}</span></div>
 <div class="ocl"><b>${esc(o.name)}</b><a href="https://wa.me/591${esc(ph)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" class="owa">${IC.wa} ${esc(o.phone)}</a>${o.note ? `<small>${esc(o.note)}</small>` : ''}</div>
 <div class="oit">${(o.items || []).map(x => { const p = PM[x.id]; const u = p && imgFor(p); return `<div>${u ? `<img src="${esc(u)}" alt="">` : '<span class="ph"></span>'}<span>${esc(x.qty)}× ${esc(x.name)}<small>${esc(x.opt || '')}</small></span></div>`; }).join('')}</div>
 <div class="omn"><div><span>Total</span><b>${fmt(+o.total || 0)}</b></div><div><span>Pagó (Bs)</span><input class="opaid" type="number" min="0" step="1" inputmode="numeric" value="${esc(String(need))}" data-in="opaid" data-code="${esc(o.code)}" data-total="${esc(String(+o.total || 0))}" aria-label="Cuánto pagó"></div><div><span>Saldo</span><b data-saldo="${esc(o.code)}">${fmt(Math.max(0, (+o.total || 0) - need))}</b></div></div>
-<small class="xs mut ohint">¿Pagó otro monto? Corrige "Pagó" y el saldo se calcula solo; tu clienta lo ve en Mis pedidos.</small>
-${chk}
+<small class="xs mut ohint">Mira el comprobante. ¿Pagó otro monto? Corrige "Pagó" y el saldo se calcula solo; tu clienta lo ve en Mis pedidos.</small>
 <div class="opr">${pr.length ? pr.map(u => `<img src="${esc(u)}" alt="Comprobante" data-act="zoom" data-src="${esc(u)}">`).join('') : '<span class="xs mut">Sin comprobante</span>'}</div>
 <label class="ost">Estado<select data-in="ostatus" data-code="${esc(o.code)}">${STATES.map(s => `<option ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></article>`;
 }
@@ -960,7 +889,7 @@ function nuevo_(d) {
   delete d.proofs; delete d.proofData; d.proofs = links; d.status = 'Por verificar';
   const items = (d.items || []).map(i => i.qty + 'x ' + i.name + ' (' + i.opt + ')').join(', ');
   sh.appendRow([d.code, new Date(d.ts), d.name, "'" + d.phone, items, d.total, d.pct == 50 ? 'Reserva 50%' : 'Compra 100%', d.toPay, d.rest,
-    d.paidDetected === undefined || d.paidDetected === null ? 'No leído' : d.paidDetected, links.join(' '), 'Por verificar', d.src || '', d.note || '', JSON.stringify(d)]);
+    'Ver comprobante', links.join(' '), 'Por verificar', d.src || '', d.note || '', JSON.stringify(d)]);
   try {
     MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Nuevo pedido ' + d.code + ' · ' + d.name,
       d.name + ' (' + d.phone + ') · ' + (d.pct == 50 ? 'Reserva 50%' : 'Compra 100%') + ' · pagó Bs ' + d.toPay + '\\n' + items + '\\nComprobante: ' + links.join(' '));
@@ -1675,8 +1604,6 @@ document.addEventListener('click', async e => {
     case 'logout': try { sessionStorage.removeItem('bs_admin'); sessionStorage.removeItem('bs_akey'); } catch (x) {} render(); break;
     case 'ofil': st.of = el.dataset.v; $('#apane').innerHTML = aOrders(); break;
     case 'areload': el.disabled = true; el.textContent = 'Actualizando…'; await loadOrders(); break;
-    case 'povrc': $('#modal').classList.remove('open');
-    case 'povr': ck.override = true; softRender(true); toast('Listo. Revisaremos tu pago con tu comprobante.'); break;
     case 'proofrm': ck.proofs = (ck.proofs || []).filter((_, k) => k !== i); softRender(true); break;
     case 'zoom': $('#modalBody').innerHTML = `<img src="${esc(el.dataset.src)}" alt="Comprobante" style="width:100%;border-radius:12px"><button class="btn block" style="margin-top:12px" data-act="close">Cerrar</button>`; $('#modal').classList.add('open'); break;
     case 'close': $('#modal').classList.remove('open'); break;
@@ -1685,7 +1612,7 @@ document.addEventListener('click', async e => {
       const p = { rate: +$('#s_rate').value || 12, markup: 1 + (+$('#s_markup').value || 0) / 100, round: +$('#s_round').value || 1, wa: $('#s_wa').value.replace(/\D/g, '') || CFG.wa, banner: $('#s_banner').value.trim() };
       await saveCfg(p); render(true); break;
     }
-    case 'testgs': { if (!CFG.gsheet) { toast('Primero falta la URL de Google Sheets'); break; } el.disabled = true; el.textContent = 'Enviando…'; const now = new Date(); await sendSheet({ code: 'BS-PRUEBA-' + Math.random().toString(36).slice(2, 6).toUpperCase(), ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: 'Prueba', phone: '70000000', items: [{ id: 'rare-soft-pinch-mini', qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, paidDetected: 50, src: 'Prueba', proofs: [] }); el.disabled = false; el.textContent = 'Enviar pedido de prueba'; toast('Enviado. Toca Ver pedidos › Actualizar en 1 minuto'); setTimeout(loadOrders, 6000); break; }
+    case 'testgs': { if (!CFG.gsheet) { toast('Primero falta la URL de Google Sheets'); break; } el.disabled = true; el.textContent = 'Enviando…'; const now = new Date(); await sendSheet({ code: 'BS-PRUEBA-' + Math.random().toString(36).slice(2, 6).toUpperCase(), ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: 'Prueba', phone: '70000000', items: [{ id: 'rare-soft-pinch-mini', qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba', proofs: [] }); el.disabled = false; el.textContent = 'Enviar pedido de prueba'; toast('Enviado. Toca Ver pedidos › Actualizar en 1 minuto'); setTimeout(loadOrders, 6000); break; }
     case 'savegs': { const u = $('#s_gs').value.trim(); if (u && !/^https:\/\/script\.google\.com\//.test(u)) { toast('La URL debe empezar con https://script.google.com/'); return; } await saveCfg({ gsheet: u }); break; }
     case 'copygs': try { await navigator.clipboard.writeText(GS_CODE(akey())); toast('Código copiado'); } catch (x) { toast('Selecciona el código y cópialo manualmente.'); } break;
   }
