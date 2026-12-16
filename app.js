@@ -688,7 +688,13 @@ function aSettings() {
 <button class="btn" data-act="savecfg">Guardar ajustes</button>`;
 }
 const GS_CODE = `// Beauty Store → Google Sheets (pegar en Extensiones > Apps Script)
+// Para probar: elige "probar" arriba y toca Ejecutar. Agrega una fila de prueba y te manda un correo.
+function probar() {
+  doPost({ postData: { contents: JSON.stringify({ code: 'BS-PRUEBA', ts: Date.now(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 100, toPay: 100, rest: 0, src: 'Prueba' }) } });
+}
+function doGet() { return ContentService.createTextOutput('Beauty Store conectado'); }
 function doPost(e) {
+  if (!e || !e.postData) return ContentService.createTextOutput('Sin datos. Usa la función probar.');
   const d = JSON.parse(e.postData.contents);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName('Pedidos') || ss.insertSheet('Pedidos');
