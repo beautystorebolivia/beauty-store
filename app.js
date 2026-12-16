@@ -309,7 +309,7 @@ const socLinks = b => [['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['faceb
 let inApp = false;
 const L = h => '#' + (inApp ? (h === 'inicio' ? 'app' : 'app-' + h) : h);
 const st = { sel: {}, qty: 1, tab: 'desc', pv: 'foto', hshade: 0, f: { q: '', brand: '', cat: '', sort: 'pop' }, atab: 'pedidos', aq: '', abrand: '' };
-let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '' };
+let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '', pday: '' };
 
 /* ============ componentes ============ */
 function card(p) {
@@ -527,11 +527,19 @@ function addCart(id, i = 0, q = 1, res = false) {
 const DEPTS = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Chuquisaca (Sucre)', 'Tarija', 'Beni', 'Pando'];
 const isLP = d => d === 'La Paz' || d === 'El Alto';
 const shipCost = () => isLP(ck.dept) && ck.ship === 'delivery' ? (+CFG.deliv || 0) : 0;
-const shipName = o => o.ship === 'delivery' ? 'Delivery a domicilio' + (o.when === 'hoy' ? ' · hoy mismo' : o.when === 'manana' ? ' · mañana' : '') : o.ship === 'paqueteria' ? (isLP(o.dept) ? 'Paquetería' + (o.paq ? ' ' + o.paq : ' (La Paz)') : 'Envío por paquetería') : '';
+const shipName = o => o.ship === 'delivery' ? 'Delivery a domicilio' + (o.when === 'hoy' ? ' · hoy mismo' : o.when === 'manana' ? ' · mañana' : '') : o.ship === 'paqueteria' ? (isLP(o.dept) ? 'Paquetería' + (o.paq ? ' ' + o.paq : ' (La Paz)') + (o.pday ? ' · ' + o.pday : '') : 'Envío por paquetería') : '';
 const paqList = () => (Array.isArray(CFG.paqs) ? CFG.paqs : DEF.paqs).filter(x => x && x.n);
 const lpHour = () => { try { return +new Intl.DateTimeFormat('en-GB', { timeZone: 'America/La_Paz', hour: 'numeric', hourCycle: 'h23' }).format(new Date()); } catch (e) { return new Date().getHours(); } };
 const todayOk = () => lpHour() < (+CFG.dcut || 16);
-const coordBtn = txt => `<a class="btn wa block" style="margin-top:12px;min-height:44px" href="${waLink(txt)}" target="_blank" rel="noopener">${IC.wa}Coordinar la paquetería por WhatsApp</a><p class="xs mut" style="margin:6px 0 0;text-align:center">Para más información escríbenos al +${esc(CFG.wa)}</p>`;
+const coordBtn = txt => `<p class="sm mut" style="margin:14px 0 0;text-align:center">Para más información o para mayor coordinación, escríbenos al WhatsApp <b>+${esc(CFG.wa)}</b></p><a class="btn wa block" style="margin-top:8px;min-height:44px" href="${waLink(txt)}" target="_blank" rel="noopener">${IC.wa}Escribir por WhatsApp</a>`;
+/* días en que se deja en paquetería: jueves y viernes, con la fecha más próxima */
+const PDAYS = [[4, 'Jueves'], [5, 'Viernes']];
+function nextDay(dow) {
+  const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/La_Paz' }));
+  let add = (dow - d.getDay() + 7) % 7; if (add === 0 && !todayOk()) add = 7;
+  d.setDate(d.getDate() + add); return d;
+}
+const pdayLabel = n => { const e = PDAYS.find(x => x[1] === n); if (!e) return n; const d = nextDay(e[0]); return `${n} ${d.getDate()}/${d.getMonth() + 1}`; };
 const mapLink = l => `https://maps.google.com/?q=${l.lat},${l.lng}`;
 const hasBank = () => !!(CFG.bankAcct && CFG.bank);
 const cartTotal = () => cart.reduce((s, c) => PM[c.id] ? s + priceOf(PM[c.id], c.i) * c.q : s, 0);
@@ -572,7 +580,9 @@ ${ck.ship === 'delivery' ? `<label class="full" style="display:block;margin-top:
 <label><input type="radio" name="when" value="manana" data-act="when" ${ck.when === 'manana' ? 'checked' : ''}><span class="sm" style="font-weight:700">Mañana</span><span class="xs mut">Te escribimos para la hora</span></label></div>
 <div class="geo">${ck.loc ? `<span class="geook">📍 Ubicación compartida ✓</span> <a class="lnkb" href="${mapLink(ck.loc)}" target="_blank" rel="noopener">Ver en el mapa</a> · <button class="lnkb" data-act="geo">Actualizar</button> · <button class="lnkb" data-act="geox">Quitar</button>` : `<button class="btn ghost" data-act="geo">📍 Compartir mi ubicación</button><span class="xs mut">Opcional · así el delivery llega más fácil</span>`}</div>` : ''}
 ${ck.ship === 'paqueteria' && isLP(ck.dept) ? `<p class="sm" style="font-weight:700;margin:14px 0 8px">Elige la paquetería que te queda más cerca</p><div class="paqs">${paqList().map(x => `<label><input type="radio" name="paq" value="${esc(x.n)}" data-act="paq" ${ck.paq === x.n ? 'checked' : ''}><span><b>📦 ${esc(x.n)}</b><small>${esc(x.z || '')}</small></span>${x.l && /^https:\/\//.test(x.l) ? `<a class="lnkb" href="${esc(x.l)}" target="_blank" rel="noopener">Ver dónde queda</a>` : ''}</label>`).join('')}</div>
-${coordBtn('Hola Beauty Store, quiero coordinar el recojo de mi pedido en la paquetería' + (ck.paq ? ' ' + ck.paq : '') + '.')}` : ''}
+<p class="sm" style="font-weight:700;margin:14px 0 8px">¿Qué día quieres que lo dejemos en la paquetería?</p><div class="pick">${PDAYS.map(([, n]) => `<label><input type="radio" name="pday" value="${n}" data-act="pday" ${ck.pday === n ? 'checked' : ''}><span class="sm" style="font-weight:700">${n}</span><span class="xs mut">${pdayLabel(n)}</span></label>`).join('')}</div>
+<p class="xs mut" style="margin:8px 0 0">Dejamos los pedidos en paquetería solo los jueves y viernes. Te avisamos por WhatsApp cuando ya esté listo para recoger.</p>
+${coordBtn('Hola Beauty Store, quiero coordinar el recojo de mi pedido en la paquetería' + (ck.paq ? ' ' + ck.paq : '') + (ck.pday ? ' el ' + pdayLabel(ck.pday) : '') + '.')}` : ''}
 ${ck.ship === 'paqueteria' && !isLP(ck.dept) ? `<label class="full" style="display:block;margin-top:12px">Paquetería de tu preferencia (opcional)<input data-ck="addr" value="${esc(ck.addr)}" placeholder="Ej. la que llega a tu ciudad"></label>${coordBtn('Hola Beauty Store, soy de ' + ck.dept + ' y quiero coordinar el envío de mi pedido por paquetería.')}` : ''}` : ''}
 <label class="full" style="display:block;margin-top:12px">Nota (opcional)<textarea data-ck="note" rows="2" placeholder="Ej. horario que te conviene">${esc(ck.note)}</textarea></label>
 <button class="btn block" data-act="ck" data-d="1">Continuar</button></div>` : ''}
@@ -651,7 +661,7 @@ async function confirmOrder() {
   const o = { code, ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: ck.name.trim(), phone: ck.phone.trim(), note: ck.note.trim(), pct: ck.pct,
     items: cart.map(c => { const p = PM[c.id]; return { id: p.id, name: p.name, brand: BR[p.brand].name, opt: p.opts[c.i].n, qty: c.q, price: priceOf(p, c.i), res: !!c.res }; }),
     total: t, toPay: pay, rest: t - pay, status: 'Por verificar', src: inApp ? 'App' : 'Web', proof: '', proofData: '',
-    dept: ck.dept, ship: ck.ship, addr: (ck.addr || '').trim(), when: ck.ship === 'delivery' ? ck.when : '', paq: ck.ship === 'paqueteria' && isLP(ck.dept) ? ck.paq : '', paqZone: ck.ship === 'paqueteria' && isLP(ck.dept) ? ((paqList().find(x => x.n === ck.paq) || {}).z || '') : '', loc: ck.ship === 'delivery' && ck.loc ? ck.loc : null, shipCost: sc, method: ck.meth === 'banco' ? 'Transferencia bancaria' : 'QR' };
+    dept: ck.dept, ship: ck.ship, addr: (ck.addr || '').trim(), when: ck.ship === 'delivery' ? ck.when : '', paq: ck.ship === 'paqueteria' && isLP(ck.dept) ? ck.paq : '', pday: ck.ship === 'paqueteria' && isLP(ck.dept) && ck.pday ? pdayLabel(ck.pday) : '', paqZone: ck.ship === 'paqueteria' && isLP(ck.dept) ? ((paqList().find(x => x.n === ck.paq) || {}).z || '') : '', loc: ck.ship === 'delivery' && ck.loc ? ck.loc : null, shipCost: sc, method: ck.meth === 'banco' ? 'Transferencia bancaria' : 'QR' };
   profile = { name: o.name, phone: o.phone, dept: o.dept }; LS.set('bs_profile', profile);
   const btn = document.querySelector('[data-act=confirm]'); if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
   let synced = false;
@@ -666,7 +676,7 @@ async function confirmOrder() {
   const local = { ...o }; if (local.proofData && local.proofData.length > 150000) local.proofData = '';
   myOrders.unshift(local); LS.set('bs_orders', myOrders.slice(0, 40));
   allOrdersLocal.unshift(local); LS.set('bs_orders_all', allOrdersLocal.slice(0, 200));
-  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '' };
+  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], dept: profile.dept || '', ship: '', addr: '', meth: 'qr', when: '', paq: '', pday: '' };
   location.hash = L('pedido-' + code);
 }
 
@@ -1721,6 +1731,7 @@ document.addEventListener('click', async e => {
         if (ck.ship === 'delivery' && ck.when === 'hoy' && !todayOk()) ck.when = '';
         if (ck.ship === 'delivery' && !ck.when) { toast('Elige si lo quieres hoy o mañana.'); return; }
         if (ck.ship === 'paqueteria' && isLP(ck.dept) && !ck.paq) { toast('Elige la paquetería.'); return; }
+        if (ck.ship === 'paqueteria' && isLP(ck.dept) && !ck.pday) { toast('Elige el día: jueves o viernes.'); return; }
       }
       ck.step = Math.min(3, Math.max(1, ck.step + d)); softRender(true); break;
     }
@@ -1728,6 +1739,7 @@ document.addEventListener('click', async e => {
     case 'ship': ck.ship = el.value; ck.addr = ''; softRender(true); break;
     case 'when': ck.when = el.value; softRender(true); break;
     case 'paq': ck.paq = el.value; softRender(true); break;
+    case 'pday': ck.pday = el.value; softRender(true); break;
     case 'geo': {
       if (!navigator.geolocation) { toast('Tu celular no permite compartir la ubicación. Escribe tu dirección.'); break; }
       el.disabled = true; el.textContent = 'Buscando tu ubicación…';
@@ -1775,7 +1787,7 @@ $('#menuBtn').addEventListener('click', () => $('#nav').classList.toggle('open')
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal').classList.remove('open'); });
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.dataset.ck) { ck[el.dataset.ck] = el.value; if (el.dataset.ck === 'dept') { ck.ship = ''; ck.addr = ''; ck.loc = null; ck.paq = ''; ck.when = ''; softRender(true); } return; }
+  if (el.dataset.ck) { ck[el.dataset.ck] = el.value; if (el.dataset.ck === 'dept') { ck.ship = ''; ck.addr = ''; ck.loc = null; ck.paq = ''; ck.when = ''; ck.pday = ''; softRender(true); } return; }
   const k = el.dataset.in;
   if (k === 'q') { st.f.q = el.value; fillCatalog(); }
   else if (k === 'tinten') { T.inten = +el.value; if (T.photo || T.live) drawTry(); else { const b = $('#tbox svg'); if (b) { const p = PM[T.pid], c = p.opts[T.i].hex; b.outerHTML = faceSVG(T.mode === 'Labios' && !T.before ? c : null, T.mode === 'Mejillas' && !T.before ? c : null, T.mode === 'Base' && !T.before ? c : null, T.inten); } } }
