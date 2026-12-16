@@ -18,10 +18,10 @@ async function sha(s) {
 
 /* ============ configuración (editable desde el panel) ============ */
 const DEF = { rate: 12, markup: 1, round: 1, wa: '59175247340', passHash: '', qr: '', gsheet: '', banner: '', ...(window.BS_CONFIG || {}) };
-let CFG = { ...DEF, ...LS.get('bs_cfg', {}) };
+let CFG = { ...DEF, ...LS.get('bs_cfg_srv', {}) };
 if (!CFG.gsheet) CFG.gsheet = DEF.gsheet;
 if (!CFG.passHash) CFG.passHash = DEF.passHash;
-let OVR = LS.get('bs_ovr', {});            // ajustes por producto: usd, stock, hidden, img, imgs{}, video
+let OVR = LS.get('bs_ovr_srv', {});            // ajustes por producto: usd, stock, hidden, img, imgs{}, video
 let cart = LS.get('bs_cart', []);
 let favs = LS.get('bs_favs', []);
 let myOrders = LS.get('bs_orders', []);
@@ -53,7 +53,7 @@ const usdOf = (p, i = 0) => {
   return (p.opts[i]?.usd ?? p.usd) * f;
 };
 const bs = usd => { const r = +CFG.round || 1; return Math.ceil(usd * (+CFG.rate || 12) * (+CFG.markup || 1) / r) * r; };
-const priceOf = (p, i = 0) => bs(usdOf(p, i));
+const priceOf = (p, i = 0) => { const o = OVR[p.id]; if (o && +o.bs > 0) { const b0 = bs(usdOf(p, 0)); return i === 0 || !b0 ? Math.round(+o.bs) : Math.round(+o.bs * bs(usdOf(p, i)) / b0); } return bs(usdOf(p, i)); };
 const fmt = n => 'Bs ' + Math.round(n).toLocaleString('es-BO');
 const minPrice = p => Math.min(...p.opts.map((o, i) => priceOf(p, i)));
 const priceLabel = p => (p.optType === 'Tamaño' && p.opts.length > 1 ? 'Desde ' : '') + fmt(minPrice(p));
@@ -301,7 +301,7 @@ const socLinks = b => [['tiktok', 'TikTok'], ['instagram', 'Instagram'], ['faceb
 let inApp = false;
 const L = h => '#' + (inApp ? (h === 'inicio' ? 'app' : 'app-' + h) : h);
 const st = { sel: {}, qty: 1, tab: 'desc', pv: 'foto', hshade: 0, f: { q: '', brand: '', cat: '', sort: 'pop' }, atab: 'pedidos', aq: '', abrand: '' };
-let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proof: null, proofBlob: null };
+let ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], declared: '' };
 
 /* ============ componentes ============ */
 function card(p) {
@@ -552,8 +552,10 @@ ${s === 2 ? `<div class="box"><h3>2. ¿Cuánto quieres pagar hoy?</h3><div class
 ${s === 3 ? `<div class="box"><h3>3. Paga con QR</h3><div class="qrw"><img src="${esc(qrSrc)}" alt="Código QR de cobro de Beauty Store">
 <div><p class="mut sm" style="margin:0">Monto a pagar ${ck.pct === 50 ? '(50% de reserva)' : '(100%)'}</p><p class="topay">${fmt(pay)}</p>
 <ol class="sm" style="padding-left:18px;margin:10px 0"><li>Abre la app de tu banco y escanea el QR.</li><li>Escribe el monto exacto: <b>${fmt(pay)}</b>.</li><li>En la glosa pon tu nombre.</li><li>Sube aquí la foto o captura de tu comprobante.</li></ol></div></div>
-<label class="drop" style="margin-top:14px"><input type="file" accept="image/*" data-in="proof"><b>${ck.proof ? 'Comprobante cargado · toca para cambiarlo' : 'Subir comprobante de pago'}</b><br><span class="sm mut">Foto o captura de pantalla</span>${ck.proof ? `<img src="${ck.proof}" alt="Comprobante">` : ''}</label>
-<div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" data-act="ck" data-d="-1">Atrás</button><button class="btn" style="flex:1" data-act="confirm" ${ck.proof ? '' : 'disabled'}>Confirmar pedido</button></div></div>` : ''}
+${(ck.proofs || []).length ? `<div class="prfs">${ck.proofs.map((p, k) => `<div class="prf"><img src="${p.data}" alt="Comprobante ${k + 1}"><span>${p.st === 'reading' ? 'Leyendo…' : p.amt !== null ? fmt(p.amt) : 'Monto no leído'}</span><button data-act="proofrm" data-i="${k}" aria-label="Quitar">×</button></div>`).join('')}</div>` : ''}
+${payBox(pay)}
+<label class="drop" style="margin-top:14px"><input type="file" accept="image/*" data-in="proof"><b>${(ck.proofs || []).length ? (payState(pay).k === 'short' ? 'Subir el comprobante de la diferencia' : 'Agregar otro comprobante') : 'Subir comprobante de pago'}</b><br><span class="sm mut">Foto o captura de pantalla · revisamos el monto automáticamente</span></label>
+<div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost" data-act="ck" data-d="-1">Atrás</button><button class="btn" style="flex:1" data-act="confirm" ${['ok', 'okdec'].includes(payState(pay).k) ? '' : 'disabled'}>Confirmar pedido</button></div></div>` : ''}
 <div class="box"><h3>Tu pedido</h3>${cart.map(c => { const p = PM[c.id]; return `<div class="r" style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>${c.q}× ${esc(p.name)} · ${esc(p.opts[c.i].n)}</span><b>${fmt(priceOf(p, c.i) * c.q)}</b></div>`; }).join('')}
 <div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:8px;padding-top:10px;font-weight:800"><span>Total</span><span>${fmt(t)}</span></div></div></div></div>`;
 }
@@ -583,6 +585,87 @@ async function compress(file, max = 1000, q = .72) {
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', q));
   return { data, blob };
 }
+/* ============ lector del monto del comprobante (Tesseract, archivos en /ocr) ============ */
+let OCRW = null;
+function loadScript(src) { return new Promise((r, j) => { const s = document.createElement('script'); s.src = src; s.onload = r; s.onerror = j; document.head.appendChild(s); }); }
+function ocrWorker() {
+  if (!OCRW) OCRW = (async () => {
+    if (!window.Tesseract) await loadScript('ocr/tesseract.min.js');
+    const base = new URL('ocr/', location.href).href;
+    return Tesseract.createWorker('eng', 1, { workerPath: base + 'worker.min.js', corePath: base, langPath: base + 'lang', gzip: true });
+  })().catch(e => { OCRW = null; throw e; });
+  return OCRW;
+}
+function parseAmount(t) {
+  const num = s => {
+    s = s.replace(/\s/g, '');
+    if (/^\d{1,3}([.,]\d{3})*[.,]\d{2}$/.test(s) || /^\d+[.,]\d{2}$/.test(s)) return parseFloat(s.slice(0, -3).replace(/[.,]/g, '') + '.' + s.slice(-2));
+    if (/^\d{1,5}$/.test(s)) return +s;
+    return NaN;
+  };
+  const KEY = /(monto|importe|total|pagad|pago|transferid|enviad|valor|cantidad|debitad)/i, CUR = /(bs\.?|bob)/i;
+  const BAD = /(fecha|hora|cuenta|cta\.?|nro|n[°º]|numero|número|operaci|transacci|c\.?i\.?\b|nit|tel|cel|referencia|c[oó]digo|comisi[oó]n|saldo|glosa)/i;
+  const out = [];
+  t.split(/\n+/).forEach(l => {
+    const re = /(\d{1,3}(?:[.,]\d{3})+[.,]\d{2}|\d+[.,]\d{2}|\d{1,5})(?![\d.,]*\d)/g;
+    const hasK = KEY.test(l), bad = BAD.test(l) && !/monto|importe/i.test(l); let m;
+    while ((m = re.exec(l))) {
+      const v = num(m[1]); if (!isFinite(v) || v <= 0 || v > 50000) continue;
+      const pre = l.slice(0, m.index), post = l.slice(m.index + m[1].length);
+      const near = /(bs\.?|bob)\s*$/i.test(pre) || /^\s*(bs|bob)\b/i.test(post);
+      if (/[\/:]\s*$/.test(pre) && !hasK && !near) continue;
+      if (/^\s*[\/:]/.test(post)) continue;
+      const sc = (hasK ? 3 : 0) + (near ? 3 : 0) + (CUR.test(l) ? 1 : 0) + (/[.,]\d{2}$/.test(m[1]) ? 2 : 0) - (bad ? 5 : 0);
+      out.push({ v, sc });
+    }
+  });
+  out.sort((a, b) => b.sc - a.sc || b.v - a.v);
+  return out.length && out[0].sc >= 3 ? out[0].v : null;
+}
+async function readAmount(dataUrl) {
+  try { const w = await ocrWorker(); const { data } = await w.recognize(dataUrl); return parseAmount(data.text || ''); }
+  catch (e) { return null; }
+}
+/* estado del pago: suma de comprobantes vs lo que debe pagar */
+function payState(pay) {
+  const l = ck.proofs || [];
+  if (!l.length) return { k: 'none' };
+  if (l.some(p => p.st === 'reading')) return { k: 'reading' };
+  const unknown = l.some(p => p.amt === null);
+  const sum = l.reduce((s, p) => s + (p.amt || 0), 0);
+  if (!unknown) return sum + .5 >= pay ? { k: 'ok', sum } : { k: 'short', sum, miss: Math.ceil(pay - sum) };
+  const dec = +ck.declared || 0;
+  if (!dec) return { k: 'ask', sum };
+  return dec + .5 >= pay ? { k: 'okdec', sum: dec } : { k: 'short', sum: dec, miss: Math.ceil(pay - dec), dec: true };
+}
+function payBox(pay, need) {
+  const s = payState(pay);
+  if (s.k === 'none') return '';
+  if (s.k === 'reading') return '<div class="pst read"><i class="spin"></i>Revisando el monto de tu comprobante…</div>';
+  if (s.k === 'ok') return `<div class="pst ok">✓ Monto del comprobante: <b>${fmt(s.sum)}</b>. ¡Todo bien! Ya puedes confirmar.</div>`;
+  if (s.k === 'okdec') return `<div class="pst ok">✓ Monto que pagaste: <b>${fmt(s.sum)}</b>. Lo verificaremos con tu comprobante.</div>`;
+  if (s.k === 'ask') return `<div class="pst warn">No pude leer el monto de tu comprobante. Escribe cuánto pagaste:<input type="number" inputmode="decimal" min="0" step="0.5" data-ck="declared" value="${esc(ck.declared || '')}" placeholder="Ej. ${Math.round(pay)}"><button class="btn sm" data-act="decl">Listo</button></div>`;
+  return `<div class="pst bad"><b>⚠️ El pago no está completo.</b> ${s.dec ? 'Escribiste' : 'Tu comprobante muestra'} <b>${fmt(s.sum)}</b>, pero ${ck.pct === 50 ? 'para reservar debes pagar al menos el 50%:' : 'el total es'} <b>${fmt(pay)}</b>. Te falta <b>${fmt(s.miss)}</b>.<br>Paga la diferencia con el mismo QR y sube ese segundo comprobante.</div>`;
+}
+function payAlert(pay) {
+  const s = payState(pay); if (s.k !== 'short') return;
+  $('#modalBody').innerHTML = `<div style="text-align:center"><div style="font-size:44px">⚠️</div><h2 style="margin:6px 0">Completa ${ck.pct === 50 ? 'el 50%' : 'tu pago'}, por favor</h2>
+<p class="mut">${s.dec ? 'Escribiste' : 'Tu comprobante muestra'} <b>${fmt(s.sum)}</b>. ${ck.pct === 50 ? 'Para reservar' : 'Para comprar'} debes pagar <b>${fmt(pay)}</b>.</p>
+<p style="font-size:22px;margin:8px 0"><b>Te falta ${fmt(s.miss)}</b></p><p class="sm mut">Paga la diferencia con el mismo QR y sube el segundo comprobante. Tu pedido se confirma cuando el pago esté completo.</p>
+<button class="btn block" data-act="close" style="margin-top:12px">Entendido</button></div>`;
+  $('#modal').classList.add('open');
+}
+async function addProof(file) {
+  const pay = payNow();
+  let c; try { c = await compress(file, 1400, .8); } catch (x) { toast('No se pudo leer la imagen. Intenta con otra.'); return; }
+  const p = { data: c.data, st: 'reading', amt: null };
+  ck.proofs = [...(ck.proofs || []), p]; softRender(true);
+  p.amt = await readAmount(c.data); p.st = 'done';
+  softRender(true);
+  payAlert(pay);
+}
+const payNow = () => { const t = cartTotal(); return ck.pct === 50 ? Math.ceil(t / 2) : t; };
+
 async function sendSheet(d) {
   if (!CFG.gsheet || !/^https:\/\/script\.google\.com\//.test(CFG.gsheet)) return false;
   const body = JSON.stringify(d);
@@ -594,6 +677,7 @@ async function sendSheet(d) {
   }
 }
 async function confirmOrder() {
+  { const ps = payState(payNow()); if (!['ok', 'okdec'].includes(ps.k)) { payAlert(payNow()); return; } }
   const t = cartTotal(), pay = ck.pct === 50 ? Math.ceil(t / 2) : t, now = new Date();
   const code = 'BS-' + now.getFullYear().toString().slice(2) + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
   const o = { code, ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: ck.name.trim(), phone: ck.phone.trim(), note: ck.note.trim(), pct: ck.pct,
@@ -601,18 +685,17 @@ async function confirmOrder() {
     total: t, toPay: pay, rest: t - pay, status: 'Por verificar', src: inApp ? 'App' : 'Web', proof: '', proofData: '' };
   profile = { name: o.name, phone: o.phone }; LS.set('bs_profile', profile);
   const btn = document.querySelector('[data-act=confirm]'); if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
-  try { if (assets && ck.proofBlob) { const a = await assets.upload(ck.proofBlob); o.proof = a.url || ('/_blob/' + a.id); } } catch (e) {}
-  if (!o.proof && ck.proof && ck.proof.length < 400000) o.proofData = ck.proof;
+  { const l = ck.proofs || []; o.paidDetected = l.length && l.every(p => p.amt !== null) ? Math.round(l.reduce((t, p) => t + p.amt, 0) * 100) / 100 : null; if (ck.declared) o.paidDeclared = +ck.declared; }
   let synced = false;
   if (db) { try { await db.doc('orders/' + code).set(o); synced = true; } catch (e) {} }
   o.synced = synced;
   if (CFG.gsheet && /^https:\/\/script\.google\.com\//.test(CFG.gsheet)) {
-    await sendSheet({ ...o, proofData: o.proofData || ck.proof || '' });
+    await sendSheet({ ...o, proofs: (ck.proofs || []).map(p => p.data) });
   }
   const local = { ...o }; if (local.proofData && local.proofData.length > 150000) local.proofData = '';
   myOrders.unshift(local); LS.set('bs_orders', myOrders.slice(0, 40));
   allOrdersLocal.unshift(local); LS.set('bs_orders_all', allOrdersLocal.slice(0, 200));
-  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proof: null, proofBlob: null };
+  cart = []; saveCart(); ck = { step: 1, name: profile.name, phone: profile.phone, note: '', pct: 100, proofs: [], declared: '' };
   location.hash = L('pedido-' + code);
 }
 
@@ -651,115 +734,268 @@ function vMyOrders() {
 }
 const vFavs = () => { const l = favs.map(id => PM[id]).filter(Boolean); return `<div class="wrap pg"><h1>Favoritos</h1>${l.length ? grid(l) : `<p class="mut">Toca el corazón de un producto para guardarlo aquí.</p><a class="btn" href="${L('catalogo')}">Explorar</a>`}</div>`; };
 
+/* ============ servidor: tu hoja de Google (Apps Script) ============ */
+/* Lee con JSONP (etiqueta script) y escribe con POST. Sin servidor propio y gratis. */
+function jsonp(params, ms = 20000) {
+  return new Promise((res, rej) => {
+    if (!CFG.gsheet) return rej(new Error('sin conexión'));
+    const cb = '__bs' + Date.now() + Math.floor(Math.random() * 1e5), s = document.createElement('script');
+    const done = () => { clearTimeout(t); try { delete window[cb]; } catch (e) { window[cb] = undefined; } s.remove(); };
+    const t = setTimeout(() => { done(); rej(new Error('tiempo')); }, ms);
+    window[cb] = d => { done(); res(d); };
+    s.onerror = () => { done(); rej(new Error('red')); };
+    s.src = CFG.gsheet + '?' + new URLSearchParams({ ...params, cb });
+    document.head.appendChild(s);
+  });
+}
+const akey = () => SS.get('bs_akey') || '';
+const SRV_CFG = ['rate', 'markup', 'round', 'wa', 'banner', 'qr'];
+function applyStore(d) {
+  if (!d || !d.ok) return false;
+  OVR = d.ovr || {}; LS.set('bs_ovr_srv', OVR);
+  const c = {}; SRV_CFG.forEach(k => { if (d.cfg && d.cfg[k] !== undefined && d.cfg[k] !== '') c[k] = d.cfg[k]; });
+  CFG = { ...DEF, ...c }; LS.set('bs_cfg_srv', c);
+  return true;
+}
+async function syncStore(force) {
+  try { const d = await jsonp({ a: 'tienda' }); if (applyStore(d)) { srv.store = 'ok'; softRender(force); } else srv.store = 'old'; }
+  catch (e) { srv.store = 'off'; }
+}
+async function syncStatuses() {
+  const codes = myOrders.map(o => o.code).filter(c => c && !/PRUEBA/.test(c)).slice(0, 30); if (!codes.length) return;
+  try {
+    const d = await jsonp({ a: 'estado', codes: codes.join(',') });
+    if (!d || !d.ok || !d.estados) return;
+    let ch = false; myOrders = myOrders.map(o => d.estados[o.code] && d.estados[o.code] !== o.status ? (ch = true, { ...o, status: d.estados[o.code] }) : o);
+    if (ch) { LS.set('bs_orders', myOrders); softRender(true); }
+  } catch (e) {}
+}
+const srv = { store: '', orders: '', ordersAt: 0, err: '' };
+
 /* ============ panel de administración ============ */
+const ATABS = { pedidos: ['Ver pedidos', '🧾'], productos: ['Productos y precios', '💄'], ajustes: ['Ajustes', '⚙️'], conexion: ['Conexión', '🔗'] };
 function vAdmin() {
-  if (SS.get('bs_admin') !== '1') return `<div class="wrap pg" style="max-width:460px"><h1>Administración</h1><p class="mut">Ingresa tu contraseña para ver pedidos, productos y ajustes.</p>
-<form id="loginF" class="box"><label class="sm" style="font-weight:700">Contraseña<input type="password" id="apass" autocomplete="current-password" style="margin-top:6px"></label><button class="btn block" style="margin-top:12px">Entrar</button><p class="xs mut" id="aerr" style="margin:10px 0 0"></p></form></div>`;
-  const tabs = { pedidos: 'Pedidos', productos: 'Productos y precios', ajustes: 'Ajustes', sheets: 'Google Sheets' };
-  return `<div class="wrap adm"><div class="shead" style="margin:0"><h1 style="margin:0">Panel de administración</h1><button class="btn ghost" data-act="logout">Salir</button></div>
-<p class="sm mut">${db ? 'Conectado: los cambios se guardan para todos los dispositivos.' : 'Modo local: los cambios se guardan solo en este navegador.'}</p>
-<div class="atabs">${Object.entries(tabs).map(([k, n]) => `<button class="chip ${st.atab === k ? 'on' : ''}" data-act="atab" data-v="${k}">${n}</button>`).join('')}</div>
-<div id="apane">${st.atab === 'productos' ? aProducts() : st.atab === 'ajustes' ? aSettings() : st.atab === 'sheets' ? aSheets() : aOrders()}</div></div>`;
+  if (SS.get('bs_admin') !== '1') return `<div class="alogin"><div class="alcard"><div class="allogo">B<i></i></div><h1>Panel de administración</h1><p class="mut">Beauty Store Bolivia · solo para la dueña de la tienda</p>
+<form id="loginF"><label class="sm" style="font-weight:700">Contraseña<input type="password" id="apass" autocomplete="current-password" style="margin-top:6px"></label><button class="btn block" style="margin-top:14px">Entrar</button><p class="xs" id="aerr" style="margin:10px 0 0;color:var(--red2)"></p></form>
+<a class="sm" href="#inicio" style="display:inline-block;margin-top:14px">← Volver a la tienda</a></div></div>`;
+  if (!ATABS[st.atab]) st.atab = 'pedidos';
+  const pend = (adminOrders || []).filter(o => o.status === 'Por verificar').length;
+  return `<div class="adm2"><aside class="aside"><div class="abrand"><span class="allogo sm">B<i></i></span><div><b>Beauty Store</b><small>Administración</small></div></div>
+<nav>${Object.entries(ATABS).map(([k, [n, ic]]) => `<button class="${st.atab === k ? 'on' : ''}" data-act="atab" data-v="${k}"><span>${ic}</span>${n}${k === 'pedidos' && pend ? `<em>${pend}</em>` : ''}</button>`).join('')}</nav>
+<div class="aside-ft"><a class="btn ghost block" href="#inicio" target="_blank" rel="noopener">Ver mi tienda ↗</a><button class="btn ghost block" data-act="logout">Salir</button></div></aside>
+<section class="amain"><div class="atop"><div><h1>${ATABS[st.atab][0]}</h1><p class="sm mut">${srvLine()}</p></div>${st.atab === 'pedidos' ? '<button class="btn dark" data-act="areload">Actualizar</button>' : ''}</div>
+<div id="apane">${st.atab === 'productos' ? aProducts() : st.atab === 'ajustes' ? aSettings() : st.atab === 'conexion' ? aConn() : aOrders()}</div></section></div>`;
+}
+function srvLine() {
+  if (!CFG.gsheet) return '⚠️ Sin conexión: los pedidos de tus clientas no llegan. Revisa la pestaña Conexión.';
+  if (srv.orders === 'old') return '⚠️ Tu hoja tiene el código antiguo. Ve a Conexión y actualízalo (2 minutos) para ver aquí los pedidos de todas tus clientas.';
+  if (srv.orders === 'key') return '⚠️ La clave del código no coincide. Ve a Conexión, copia el código otra vez y actualízalo.';
+  if (srv.orders === 'off') return '⚠️ No pude conectar con tu hoja. Revisa tu internet y toca Actualizar.';
+  if (srv.orders === 'ok') return '✓ Conectado · pedidos de todas tus clientas, desde cualquier celular · actualizado ' + new Date(srv.ordersAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
+  return 'Conectando con tu hoja…';
+}
+async function loadOrders() {
+  if (!CFG.gsheet || srv.loading) return;
+  srv.orders = srv.orders || 'loading'; srv.loading = true; srv.tried = Date.now();
+  try {
+    const d = await jsonp({ a: 'pedidos', k: akey() });
+    if (d && d.ok && Array.isArray(d.pedidos)) { adminOrders = d.pedidos; srv.orders = 'ok'; srv.ordersAt = Date.now(); }
+    else if (d && d.error === 'clave') srv.orders = 'key';
+    else srv.orders = 'old';
+  } catch (e) { srv.orders = e && e.message === 'tiempo' ? 'old' : 'off'; }
+  srv.loading = false; if (adminOrders === null && srv.orders !== 'ok') adminOrders = [];
+  if (cur() === 'admin') softRender(true);
 }
 function ordersList() {
   const m = new Map();
   (adminOrders || []).forEach(o => m.set(o.code, o));
-  allOrdersLocal.forEach(o => { if (!m.has(o.code)) m.set(o.code, o); });
+  if (srv.orders !== 'ok') allOrdersLocal.forEach(o => { if (!m.has(o.code)) m.set(o.code, o); });
   return [...m.values()].sort((a, b) => b.ts - a.ts);
 }
+const STATES = ['Por verificar', 'Verificado', 'Entregado', 'Cancelado'];
 function aOrders() {
-  const l = ordersList(), pend = l.filter(o => o.status === 'Por verificar');
-  const sold = l.filter(o => o.status !== 'Cancelado').reduce((s, o) => s + (+o.toPay || 0), 0), rest = l.filter(o => o.status !== 'Cancelado' && o.status !== 'Entregado').reduce((s, o) => s + (+o.rest || 0), 0);
-  return `<div class="kpis"><div><b>${l.length}</b><span class="sm mut">pedidos</span></div><div><b style="color:var(--red2)">${pend.length}</b><span class="sm mut">por verificar</span></div><div><b>${fmt(sold)}</b><span class="sm mut">cobrado por QR</span></div><div><b>${fmt(rest)}</b><span class="sm mut">saldos por cobrar</span></div></div>
-${l.length ? `<div class="scroll" style="display:block"><table class="t stack"><thead><tr><th>Código</th><th>Fecha y hora</th><th>Cliente</th><th>Productos</th><th>Total</th><th>Pagó</th><th>Comprobante</th><th>Estado</th></tr></thead><tbody>
-${l.map(o => `<tr><td><b>${esc(o.code)}</b><br><span class="xs mut">${esc(o.src || '')}</span></td><td>${esc(o.date)}</td><td>${esc(o.name)}<br><a href="https://wa.me/591${esc(String(o.phone).replace(/\D/g, '').replace(/^591/, ''))}" target="_blank" rel="noopener" class="sm">${esc(o.phone)}</a>${o.note ? `<br><span class="xs mut">${esc(o.note)}</span>` : ''}</td>
-<td class="sm">${(o.items || []).map(x => `${esc(x.qty)}× ${esc(x.name)} (${esc(x.opt)})`).join('<br>')}</td><td>${fmt(+o.total || 0)}</td><td>${esc(o.pct)}% · ${fmt(+o.toPay || 0)}${+o.rest ? `<br><span class="xs mut">Saldo ${fmt(+o.rest)}</span>` : ''}</td>
-<td>${proofSrc(o) ? `<div class="thumbs"><img src="${esc(proofSrc(o))}" alt="Comprobante" data-act="zoom" data-src="${esc(proofSrc(o))}"></div>` : '<span class="xs mut">—</span>'}</td>
-<td><select data-in="ostatus" data-code="${esc(o.code)}">${['Por verificar', 'Verificado', 'Entregado', 'Cancelado'].map(s => `<option ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`
-    : `<div class="box"><p style="margin:0">Aún no hay pedidos. Cuando una clienta confirme su pago, aparecerá aquí con su nombre, la hora y su comprobante.</p></div>`}
-${adminOrders === null && db ? '<p class="xs mut">Cargando pedidos guardados…</p>' : ''}`;
+  const all = ordersList(), f = st.of || 'todos';
+  const l = f === 'todos' ? all : all.filter(o => o.status === f);
+  const pend = all.filter(o => o.status === 'Por verificar');
+  const sold = all.filter(o => o.status !== 'Cancelado').reduce((s, o) => s + (+o.toPay || 0), 0), rest = all.filter(o => o.status !== 'Cancelado' && o.status !== 'Entregado').reduce((s, o) => s + (+o.rest || 0), 0);
+  return `<div class="kpis"><div><b>${all.length}</b><span class="sm mut">pedidos</span></div><div><b style="color:var(--red2)">${pend.length}</b><span class="sm mut">por verificar</span></div><div><b>${fmt(sold)}</b><span class="sm mut">cobrado por QR</span></div><div><b>${fmt(rest)}</b><span class="sm mut">saldos por cobrar</span></div></div>
+<div class="ofil">${['todos', ...STATES].map(s => `<button class="chip ${f === s ? 'on' : ''}" data-act="ofil" data-v="${s}">${s === 'todos' ? 'Todos' : s}</button>`).join('')}</div>
+${adminOrders === null && CFG.gsheet ? '<div class="ocards"><div class="ocard sk"></div><div class="ocard sk"></div></div>' : l.length ? `<div class="ocards">${l.map(oCard).join('')}</div>` : `<div class="box"><p style="margin:0">${all.length ? 'No hay pedidos con este estado.' : 'Aún no hay pedidos. Cuando una clienta confirme su pago, aparecerá aquí con su nombre, celular, productos y comprobante.'}</p></div>`}`;
+}
+function oCard(o) {
+  const ph = String(o.phone || '').replace(/\D/g, '').replace(/^591/, '');
+  const pr = (o.proofs && o.proofs.length ? o.proofs : [proofSrc(o)]).filter(Boolean);
+  const need = +o.toPay || 0, det = o.paidDetected;
+  const chk = det === undefined || det === null || det === '' ? '<span class="ochk q">Monto no leído · revísalo</span>' : +det + .5 >= need ? `<span class="ochk ok">Comprobante: ${fmt(+det)} ✓</span>` : `<span class="ochk bad">Comprobante: ${fmt(+det)} · falta ${fmt(need - det)}</span>`;
+  const msg = `Hola ${String(o.name || '').split(' ')[0]}, te escribo de Beauty Store por tu pedido ${o.code}. `;
+  return `<article class="ocard st-${norm(o.status || '').replace(/\s+/g, '-')}">
+<div class="oh"><div><b>${esc(o.code)}</b><small>${esc(o.date || '')} · ${esc(o.src || '')}</small></div><span class="motag ${o.pct == 50 ? 'res' : 'buy'}">${o.pct == 50 ? 'Reserva 50%' : 'Compra 100%'}</span></div>
+<div class="ocl"><b>${esc(o.name)}</b><a href="https://wa.me/591${esc(ph)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" class="owa">${IC.wa} ${esc(o.phone)}</a>${o.note ? `<small>${esc(o.note)}</small>` : ''}</div>
+<div class="oit">${(o.items || []).map(x => { const p = PM[x.id]; const u = p && imgFor(p); return `<div>${u ? `<img src="${esc(u)}" alt="">` : '<span class="ph"></span>'}<span>${esc(x.qty)}× ${esc(x.name)}<small>${esc(x.opt || '')}</small></span></div>`; }).join('')}</div>
+<div class="omn"><div><span>Total</span><b>${fmt(+o.total || 0)}</b></div><div><span>Pagó</span><b>${fmt(need)}</b></div>${+o.rest ? `<div><span>Saldo</span><b>${fmt(+o.rest)}</b></div>` : ''}</div>
+${chk}
+<div class="opr">${pr.length ? pr.map(u => `<img src="${esc(u)}" alt="Comprobante" data-act="zoom" data-src="${esc(u)}">`).join('') : '<span class="xs mut">Sin comprobante</span>'}</div>
+<label class="ost">Estado<select data-in="ostatus" data-code="${esc(o.code)}">${STATES.map(s => `<option ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></article>`;
 }
 const proofSrc = o => { const u = o.proof || o.proofData || ''; return (u.startsWith('/_blob/') || u.startsWith('https://') || u.startsWith('data:image/')) ? u : ''; };
 function aProducts() {
   const q = norm(st.aq), l = PRODS.filter(p => (!st.abrand || p.brand === st.abrand) && (!q || norm(p.name).includes(q)));
-  return `<div class="fg" style="margin-bottom:14px"><input data-in="aq" value="${esc(st.aq)}" placeholder="Buscar producto" aria-label="Buscar producto"><select data-in="abrand" aria-label="Marca"><option value="">Todas las marcas</option>${BRANDS.map(b => `<option value="${b.id}" ${st.abrand === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
-<p class="sm mut">Cambia el precio de referencia en dólares y el precio en bolivianos se recalcula solo. Sube tus fotos o videos para reemplazar la ilustración.</p>
-<div class="scroll" style="display:block"><table class="t stack"><thead><tr><th>Producto</th><th>US$ ref.</th><th>Precio Bs</th><th>Stock</th><th>Visible</th><th>Foto</th><th>Video</th></tr></thead><tbody>
-${l.map(p => { const o = OVR[p.id] || {}; return `<tr><td><div style="display:flex;gap:10px;align-items:center"><div style="width:44px;height:44px;flex:none;border-radius:10px;${tint(p)};display:grid;place-items:center">${imgFor(p) ? `<img src="${esc(imgFor(p))}" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:8px">` : svgP(p, 0).replace('<svg ', '<svg width="36" height="36" ')}</div><div><b class="sm">${esc(p.name)}</b><br><span class="xs mut">${esc(BR[p.brand].name)} · ${p.cat}</span></div></div></td>
-<td><input type="number" min="0" step="1" value="${esc(o.usd || p.usd)}" data-in="ovr" data-id="${p.id}" data-k="usd" style="width:90px" aria-label="Precio USD"></td>
-<td><b>${priceLabel(p)}</b></td>
-<td><input type="number" min="0" step="1" value="${stockOf(p)}" data-in="ovr" data-id="${p.id}" data-k="stock" style="width:80px" aria-label="Stock"></td>
-<td><input type="checkbox" ${o.hidden ? '' : 'checked'} data-in="ovr" data-id="${p.id}" data-k="hidden" style="width:22px;height:22px" aria-label="Visible"></td>
-<td><label class="chip" style="cursor:pointer">Subir<input type="file" accept="image/*" data-in="pimg" data-id="${p.id}" hidden></label>${o.img ? ` <button class="x" style="border:0;background:none;text-decoration:underline;color:var(--mut)" data-act="pimgrm" data-id="${p.id}">quitar</button>` : ''}</td>
-<td><label class="chip" style="cursor:pointer">${o.video ? 'Cambiar' : 'Subir'}<input type="file" accept="video/mp4,video/webm" data-in="pvid" data-id="${p.id}" hidden></label></td></tr>`; }).join('')}</tbody></table></div>`;
+  return `<div class="afil"><input data-in="aq" value="${esc(st.aq)}" placeholder="Buscar producto" aria-label="Buscar producto"><select data-in="abrand" aria-label="Marca"><option value="">Todas las marcas</option>${BRANDS.map(b => `<option value="${b.id}" ${st.abrand === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>
+<p class="sm mut">Escribe el precio en bolivianos y toca fuera del cuadro: se guarda solo y lo ven todas tus clientas. Toca la foto para cambiarla.</p>
+<div class="pcards">${l.map(p => { const o = OVR[p.id] || {}; const u = imgFor(p); return `<article class="pcad ${o.hidden ? 'off' : ''}">
+<label class="pimg" title="Cambiar foto">${u ? `<img src="${esc(u)}" alt="">` : '<span class="ph"></span>'}<span class="pcam">${IC.cam} Cambiar foto</span><input type="file" accept="image/*" data-in="pimg" data-id="${p.id}" hidden></label>
+<div class="pin"><small>${esc(BR[p.brand].name)}</small><b>${esc(p.name)}</b>
+<div class="pfl"><label>Precio Bs<input type="number" min="1" step="1" value="${priceOf(p)}" data-in="ovr" data-id="${p.id}" data-k="bs" inputmode="numeric"></label><label>Stock<input type="number" min="0" step="1" value="${stockOf(p)}" data-in="ovr" data-id="${p.id}" data-k="stock" inputmode="numeric"></label></div>
+<label class="pvis"><input type="checkbox" ${o.hidden ? '' : 'checked'} data-in="ovr" data-id="${p.id}" data-k="hidden"> Visible en la tienda</label>
+${o.img ? `<button class="lnkb" data-act="pimgrm" data-id="${p.id}">Volver a la foto original</button>` : ''}</div></article>`; }).join('')}</div>`;
 }
 function aSettings() {
   const ex = PM['dior-rouge'];
-  return `<div class="box"><h3>Precios</h3><div class="fg">
+  return `<div class="box"><h3>Precios de todo el catálogo</h3><p class="sm mut" style="margin-top:0">Se aplican a los productos a los que no les pusiste un precio a mano.</p><div class="fg">
 <label>Tipo de cambio (Bs por 1 US$)<input type="number" step="0.01" min="1" id="s_rate" value="${esc(CFG.rate)}"></label>
-<label>Recargo (1 = sin recargo, 1.30 = +30%)<input type="number" step="0.01" min="0.5" id="s_markup" value="${esc(CFG.markup)}"></label>
+<label>Tu ganancia (%)<input type="number" step="1" min="0" id="s_markup" value="${Math.round(((+CFG.markup || 1) - 1) * 100)}"></label>
 <label>Redondear precios a<select id="s_round"><option value="1">Bs 1</option><option value="5" ${+CFG.round === 5 ? 'selected' : ''}>Bs 5</option><option value="10" ${+CFG.round === 10 ? 'selected' : ''}>Bs 10</option></select></label>
-<label>Ejemplo<input disabled value="${esc(ex.name)}: US$ ${ex.usd} → ${fmt(priceOf(ex))}"></label></div></div>
+<label>Ejemplo<input disabled value="${esc(ex.name)}: ${fmt(priceOf(ex))}"></label></div></div>
 <div class="box"><h3>Cobro y contacto</h3><div class="fg">
-<label>Número de WhatsApp (con código 591)<input id="s_wa" value="${esc(CFG.wa)}" inputmode="tel"></label>
+<label>Número de WhatsApp (con 591)<input id="s_wa" value="${esc(CFG.wa)}" inputmode="tel"></label>
 <label>Texto de la franja superior (opcional)<input id="s_banner" value="${esc(CFG.banner)}" placeholder="Ej. Llegó nuevo pedido de rhode"></label>
-<div class="full"><span class="sm" style="font-weight:700">Código QR de cobro</span><div style="display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap"><img src="${esc(CFG.qr && (CFG.qr.startsWith('/_blob/') || CFG.qr.startsWith('data:image/')) ? CFG.qr : 'qr.png')}" alt="QR actual" style="width:110px;border-radius:10px;border:1px solid var(--line);background:#fff"><label class="chip" style="cursor:pointer">Cambiar QR<input type="file" accept="image/*" data-in="qrimg" hidden></label><span class="xs mut">Tu QR actual vence el 15/12/2027.</span></div></div></div></div>
-<div class="box"><h3>Seguridad</h3><div class="fg"><label>Nueva contraseña del panel<input type="password" id="s_pass" autocomplete="new-password" placeholder="Déjalo vacío para no cambiarla"></label></div></div>
+<div class="full"><span class="sm" style="font-weight:700">Tu código QR de cobro</span><div style="display:flex;gap:14px;align-items:center;margin-top:8px;flex-wrap:wrap"><img src="${esc(qrSrc())}" alt="QR actual" style="width:110px;border-radius:12px;border:1px solid var(--line)"><label class="btn ghost" style="cursor:pointer">Cambiar QR<input type="file" accept="image/*" data-in="qrimg" hidden></label></div></div></div></div>
 <button class="btn" data-act="savecfg">Guardar ajustes</button>`;
 }
-const GS_CODE = `// Beauty Store → Google Sheets (pegar en Extensiones > Apps Script)
-// Para probar: elige "probar" arriba y toca Ejecutar. Agrega una fila de prueba y te manda un correo.
-function probar() {
-  doPost({ postData: { contents: JSON.stringify({ code: 'BS-PRUEBA', ts: Date.now(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 100, toPay: 100, rest: 0, src: 'Prueba' }) } });
-}
-function doGet() { return ContentService.createTextOutput('Beauty Store conectado'); }
-function doPost(e) {
-  if (!e || !e.postData) return ContentService.createTextOutput('Sin datos. Usa la función probar.');
-  const d = JSON.parse(e.postData.contents);
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sh = ss.getSheetByName('Pedidos') || ss.insertSheet('Pedidos');
-  if (sh.getLastRow() === 0) sh.appendRow(['Código','Fecha y hora','Nombre','Celular','Productos','Total Bs','Pagó','Monto pagado Bs','Saldo Bs','Comprobante','Estado','Origen']);
-  let link = '';
-  const m = (d.proofData || '').match(/^data:(.+);base64,(.+)$/);
-  if (m) {
-    const f = DriveApp.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], d.code + '.jpg'));
-    link = f.getUrl();
-  }
-  const items = (d.items || []).map(i => i.qty + 'x ' + i.name + ' (' + i.opt + ')').join(', ');
-  sh.appendRow([d.code, new Date(d.ts), d.name, d.phone, items, d.total, d.pct + '%', d.toPay, d.rest, link, 'Por verificar', d.src]);
-  MailApp.sendEmail(Session.getEffectiveUser().getEmail(),
-    'Nuevo pago ' + d.code + ' · ' + d.name,
-    d.name + ' (' + d.phone + ') pagó Bs ' + d.toPay + ' (' + d.pct + '%) a las ' + new Date(d.ts).toLocaleString() + '\\n' + items + '\\nComprobante: ' + link);
-  return ContentService.createTextOutput('ok');
-}`;
-const aSheets = () => `<div class="box"><h3>Conectar con Google Sheets</h3>
-${CFG.gsheet ? '<p style="background:rgba(31,157,85,.1);border:1px solid rgba(31,157,85,.4);color:#17723f;padding:12px 14px;border-radius:14px;font-weight:700;margin:10px 0">✓ Conectado. Cada pedido de tus clientas se anota en tu hoja “Pedidos” y te llega un correo a tu Gmail.</p>' : ''}<p class="mut">Cada pedido agrega una fila con código, nombre, celular, fecha y hora, productos, monto y comprobante.</p>
-<ol class="sm" style="padding-left:18px;line-height:1.8"><li>Crea una hoja nueva en Google Sheets.</li><li>Ve a <b>Extensiones › Apps Script</b>, borra lo que haya y pega el código de abajo.</li><li>Toca <b>Implementar › Nueva implementación › Aplicación web</b>. Ejecutar como: <b>Yo</b>. Acceso: <b>Cualquier persona</b>.</li><li>Autoriza los permisos y copia la URL que termina en <b>/exec</b>.</li><li>Pégala aquí abajo y guarda.</li></ol>
-<label class="sm" style="font-weight:700">URL de la aplicación web<input id="s_gs" value="${esc(CFG.gsheet)}" placeholder="https://script.google.com/macros/s/…/exec" style="margin-top:6px"></label>
-<button class="btn" data-act="savegs" style="margin-top:12px">Guardar URL</button> <button class="btn dark" data-act="testgs" style="margin-top:12px">Enviar pedido de prueba</button><p class="xs mut" style="margin-top:8px">El botón de prueba agrega una fila “BS-PRUEBA” a tu hoja y te manda un correo. Revisa tu hoja en 1 minuto.</p></div>
-<div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">Código para Apps Script</h3><button class="btn ghost" data-act="copygs">Copiar</button></div><pre style="background:var(--rose);padding:14px;border-radius:12px;font-size:13px;margin-top:12px"><code>${esc(GS_CODE)}</code></pre></div>`;
+const qrSrc = () => CFG.qr && /^(https:\/\/|data:image\/|\/_blob\/)/.test(CFG.qr) ? CFG.qr : 'qr.png';
+const GS_CODE = k => `// Beauty Store Bolivia · servidor de pedidos (Google Apps Script)
+// Pegar en tu hoja: Extensiones > Apps Script. No compartas este código: tiene tu clave.
+const CLAVE = '${k}';
+const COLS = ['Código','Fecha y hora','Nombre','Celular','Productos','Total Bs','Tipo','Pagó Bs','Saldo Bs','Monto en comprobante','Comprobantes','Estado','Origen','Nota','Datos'];
 
+function probar() { nuevo_({ code: 'BS-PRUEBA', ts: Date.now(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba' }); }
+
+function hoja_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('Pedidos');
+  if (sh && sh.getLastRow() > 0 && sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].length !== COLS.length) { sh.setName('Pedidos anteriores ' + Date.now()); sh = null; }
+  if (!sh) sh = ss.insertSheet('Pedidos', 0);
+  if (sh.getLastRow() === 0) { sh.appendRow(COLS); sh.setFrozenRows(1); sh.getRange(1, 1, 1, COLS.length).setFontWeight('bold'); }
+  return sh;
+}
+function salida_(o, cb) {
+  const s = JSON.stringify(o);
+  return cb ? ContentService.createTextOutput(cb + '(' + s + ')').setMimeType(ContentService.MimeType.JAVASCRIPT)
+            : ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.JSON);
+}
+function clave_(k) { if (k !== CLAVE) throw new Error('clave'); }
+function props_() { return PropertiesService.getScriptProperties(); }
+function pedidos_() {
+  const sh = hoja_(), n = sh.getLastRow() - 1; if (n < 1) return [];
+  return sh.getRange(2, 1, n, COLS.length).getValues().map(r => {
+    let d = {}; try { d = JSON.parse(r[14] || '{}'); } catch (e) {}
+    d.status = r[11] || d.status || 'Por verificar';
+    return d;
+  }).filter(d => d.code).reverse();
+}
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  try {
+    if (p.a === 'pedidos') { clave_(p.k); return salida_({ ok: true, pedidos: pedidos_() }, p.cb); }
+    if (p.a === 'estado') {
+      const want = String(p.codes || '').split(',').slice(0, 40), m = {};
+      pedidos_().forEach(o => { if (want.indexOf(o.code) >= 0) m[o.code] = o.status; });
+      return salida_({ ok: true, estados: m }, p.cb);
+    }
+    if (p.a === 'tienda') {
+      const all = props_().getProperties(), ovr = {};
+      Object.keys(all).forEach(k => { if (k.indexOf('ovr_') === 0) { try { ovr[k.slice(4)] = JSON.parse(all[k]); } catch (x) {} } });
+      return salida_({ ok: true, ovr: ovr, cfg: JSON.parse(all.cfg || '{}') }, p.cb);
+    }
+    return salida_({ ok: true, msg: 'Beauty Store conectado' }, p.cb);
+  } catch (err) { return salida_({ ok: false, error: String(err.message || err) }, p.cb); }
+}
+function doPost(e) {
+  if (!e || !e.postData) return salida_({ ok: false, error: 'sin datos' });
+  const d = JSON.parse(e.postData.contents);
+  const lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    if (d.a === 'estado') { clave_(d.k); estado_(d.code, d.status); }
+    else if (d.a === 'ovr') { clave_(d.k); guardar_('ovr_' + d.id, d.v, 'img'); }
+    else if (d.a === 'cfg') { clave_(d.k); guardar_('cfg', d.v, 'qr'); }
+    else if (d.a === 'img') {
+      clave_(d.k);
+      const url = archivo_(d.data, (d.id || 'foto') + '.jpg');
+      if (d.id === '_qr') { const c = JSON.parse(props_().getProperty('cfg') || '{}'); c.qr = url; props_().setProperty('cfg', JSON.stringify(c)); }
+      else { const o = JSON.parse(props_().getProperty('ovr_' + d.id) || '{}'); o.img = url; props_().setProperty('ovr_' + d.id, JSON.stringify(o)); }
+    }
+    else nuevo_(d);
+  } catch (err) { return salida_({ ok: false, error: String(err.message || err) }); }
+  finally { lock.releaseLock(); }
+  return salida_({ ok: true });
+}
+function guardar_(key, v, foto) {
+  v = v || {}; const old = JSON.parse(props_().getProperty(key) || '{}');
+  if (!(foto in v) && old[foto]) v[foto] = old[foto];
+  if (v[foto] === null) delete v[foto];
+  props_().setProperty(key, JSON.stringify(v));
+}
+function carpeta_() {
+  const it = DriveApp.getFoldersByName('Beauty Store');
+  return it.hasNext() ? it.next() : DriveApp.createFolder('Beauty Store');
+}
+function archivo_(dataUrl, nombre) {
+  const m = String(dataUrl || '').match(/^data:(.+);base64,(.+)$/); if (!m) return '';
+  const f = carpeta_().createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], nombre));
+  f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return 'https://drive.google.com/thumbnail?id=' + f.getId() + '&sz=w1200';
+}
+function nuevo_(d) {
+  const sh = hoja_();
+  if (pedidos_().some(o => o.code === d.code)) return;
+  const links = (d.proofs || []).map((u, i) => archivo_(u, d.code + '-' + (i + 1) + '.jpg')).filter(String);
+  delete d.proofs; delete d.proofData; d.proofs = links; d.status = 'Por verificar';
+  const items = (d.items || []).map(i => i.qty + 'x ' + i.name + ' (' + i.opt + ')').join(', ');
+  sh.appendRow([d.code, new Date(d.ts), d.name, "'" + d.phone, items, d.total, d.pct == 50 ? 'Reserva 50%' : 'Compra 100%', d.toPay, d.rest,
+    d.paidDetected === undefined || d.paidDetected === null ? 'No leído' : d.paidDetected, links.join(' '), 'Por verificar', d.src || '', d.note || '', JSON.stringify(d)]);
+  try {
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'Nuevo pedido ' + d.code + ' · ' + d.name,
+      d.name + ' (' + d.phone + ') · ' + (d.pct == 50 ? 'Reserva 50%' : 'Compra 100%') + ' · pagó Bs ' + d.toPay + '\\n' + items + '\\nComprobante: ' + links.join(' '));
+  } catch (x) {}
+}
+function estado_(code, s) {
+  const sh = hoja_(), n = sh.getLastRow() - 1; if (n < 1) return;
+  const codes = sh.getRange(2, 1, n, 1).getValues();
+  for (let i = 0; i < n; i++) if (codes[i][0] === code) { sh.getRange(i + 2, 12).setValue(s); return; }
+}`;
+function aConn() {
+  const ok = srv.orders === 'ok';
+  return `<div class="box">${ok ? '<p class="okline">✓ Todo conectado. Los pedidos, precios, fotos y ajustes se guardan en tu hoja de Google y los ven todas tus clientas.</p>' : '<p class="warnline">Falta un paso: actualiza el código de tu hoja de Google (una sola vez, 2 minutos).</p>'}
+<ol class="sm" style="padding-left:18px;line-height:1.9;margin:10px 0 0">
+<li>Toca <b>Copiar código</b> (abajo).</li>
+<li>Abre tu hoja <b>Pedidos Beauty Store</b> → <b>Extensiones › Apps Script</b>.</li>
+<li>Borra todo, pega el código y guarda 💾.</li>
+<li>Toca <b>Implementar › Administrar implementaciones</b> → el lápiz ✏️ → en <b>Versión</b> elige <b>Nueva versión</b> → <b>Implementar</b>. Si te pide permisos, acéptalos.</li>
+<li>Vuelve aquí y toca <b>Ver pedidos › Actualizar</b>.</li></ol>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn" data-act="copygs">Copiar código</button><button class="btn dark" data-act="testgs">Enviar pedido de prueba</button></div>
+<p class="xs mut" style="margin-top:10px">El código lleva tu clave secreta. No lo compartas con nadie.</p></div>`;
+}
 async function saveOvr(id, patch) {
   const o = { ...(OVR[id] || {}), ...patch, id };
-  OVR = { ...OVR, [id]: o }; LS.set('bs_ovr', OVR);
-  if (db) { try { await db.doc('prod/' + id).set(o); } catch (e) { toast('No se pudo guardar en línea; quedó guardado en este navegador.'); } }
+  OVR = { ...OVR, [id]: o }; LS.set('bs_ovr_srv', OVR);
+  const v = { ...o }; if (typeof v.img === 'string' && v.img.startsWith('data:')) delete v.img; delete v.video;
+  const ok = await sendSheet({ a: 'ovr', k: akey(), id, v });
+  if (!ok) toast('No se pudo guardar. Revisa tu internet.');
+  return ok;
 }
 async function saveCfg(patch) {
-  CFG = { ...CFG, ...patch }; LS.set('bs_cfg', CFG);
-  if (db) { try { await db.doc('config/store').set(CFG); } catch (e) { toast('No se pudo guardar en línea; quedó guardado en este navegador.'); return; } }
-  toast('Ajustes guardados');
+  CFG = { ...CFG, ...patch };
+  const v = {}; SRV_CFG.forEach(k => { if (CFG[k] !== undefined) v[k] = CFG[k]; }); LS.set('bs_cfg_srv', v);
+  if (!v.qr || String(v.qr).startsWith('data:')) delete v.qr;
+  const ok = await sendSheet({ a: 'cfg', k: akey(), v });
+  toast(ok ? 'Ajustes guardados para todas tus clientas' : 'No se pudo guardar. Revisa tu internet.');
 }
-async function uploadImg(file, max = 1100) {
-  if (assets) { try { const c = await compress(file, max, .82); const a = await assets.upload(c.blob); return a.url || ('/_blob/' + a.id); } catch (e) {} }
-  const c = await compress(file, 600, .7); return c.data;
+async function uploadImg(file, id, max = 1100) {
+  const c = await compress(file, max, .82);
+  const ok = await sendSheet({ a: 'img', k: akey(), id, data: c.data });
+  return ok ? c.data : '';
 }
-function subOrders() {
-  if (!db || ordersSub) return; ordersSub = true;
-  try {
-    db.collection('orders').orderBy('ts', 'desc').limit(300).onSnapshot(s => { adminOrders = s.docs.map(d => d.data()); if (cur() === 'admin' && st.atab === 'pedidos') softRender(true); },
-      () => { adminOrders = []; });
-  } catch (e) { adminOrders = []; }
-}
+function subOrders() { if (!srv.loading && Date.now() - (srv.tried || 0) > 30000) loadOrders(); }
 
 /* ============ chatbot (Bella) ============ */
 const CHIPS = ['¿Cómo pago con QR?', 'Reservar con 50%', 'Envíos a toda Bolivia', '¿Son originales?', 'Labiales rosados', 'Hablar por WhatsApp'];
@@ -1267,6 +1503,7 @@ function render(keep = false) {
   const h = cur();
   if (!keep) { st.qty = 1; st.tab = 'desc'; st.pv = 'foto'; }
   inApp = h === 'app' || h.startsWith('app-');
+  if (inApp) document.body.classList.remove('admmode');
   const fab = $('#fab'), chat = $('#chat'), tst = $('#toast');
   if (inApp) {
     $('#web').style.display = 'none'; $('#appRoot').style.display = 'block'; appShell();
@@ -1288,6 +1525,8 @@ function render(keep = false) {
     stopLive();
     [fab, chat, tst].forEach(e => { if (e.parentNode !== document.body) document.body.appendChild(e); });
     $('#web').style.display = ''; $('#appRoot').style.display = 'none';
+    if (h === 'admin' && SS.get('bs_admin') === '1' && !akey()) { try { sessionStorage.removeItem('bs_admin'); } catch (x) {} }
+    document.body.classList.toggle('admmode', h === 'admin');
     const y = window.scrollY;
     $('#main').innerHTML = webView(h);
     document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === '#' + h.split('-')[0] || (h.startsWith('marca-') && a.getAttribute('href') === '#marcas') || (h.startsWith('p-') && a.getAttribute('href') === '#catalogo')));
@@ -1319,7 +1558,7 @@ function after() {
   if (lf) lf.addEventListener('submit', async e => {
     e.preventDefault(); const v = $('#apass').value;
     const target = CFG.passHash;
-    if (await sha(v) === target) { SS.set('bs_admin', '1'); render(); } else $('#aerr').textContent = 'Contraseña incorrecta.';
+    if (await sha(v) === target) { SS.set('bs_admin', '1'); SS.set('bs_akey', await sha('bs-admin:' + v)); adminOrders = null; render(); } else $('#aerr').textContent = 'Contraseña incorrecta.';
   });
 }
 /* ---------- movimiento: cabecera, progreso, fotos, capítulos, vuelo al carrito ---------- */
@@ -1415,19 +1654,22 @@ document.addEventListener('click', async e => {
     case 'tmodel': stopLive(); T.photo = null; T.lips = null; T.cheeks = []; softRender(true); break;
     case 'tlive': startLive(); break;
     case 'testpush': { const n = NEWS(); const x = n[Math.floor(Math.random() * n.length)] || { t: 'Beauty Store', b: 'Tienes novedades' }; push(x.t, x.b); } break;
-    case 'atab': st.atab = el.dataset.v; render(true); break;
-    case 'logout': try { sessionStorage.removeItem('bs_admin'); } catch (x) {} render(); break;
+    case 'atab': st.atab = el.dataset.v; render(true); if (st.atab === 'pedidos' && Date.now() - (srv.tried || 0) > 8000) loadOrders(); break;
+    case 'logout': try { sessionStorage.removeItem('bs_admin'); sessionStorage.removeItem('bs_akey'); } catch (x) {} render(); break;
+    case 'ofil': st.of = el.dataset.v; $('#apane').innerHTML = aOrders(); break;
+    case 'areload': el.disabled = true; el.textContent = 'Actualizando…'; await loadOrders(); break;
+    case 'decl': { softRender(true); payAlert(payNow()); break; }
+    case 'proofrm': ck.proofs = (ck.proofs || []).filter((_, k) => k !== i); softRender(true); break;
     case 'zoom': $('#modalBody').innerHTML = `<img src="${esc(el.dataset.src)}" alt="Comprobante" style="width:100%;border-radius:12px"><button class="btn block" style="margin-top:12px" data-act="close">Cerrar</button>`; $('#modal').classList.add('open'); break;
     case 'close': $('#modal').classList.remove('open'); break;
-    case 'pimgrm': { const o = { ...(OVR[id] || {}) }; delete o.img; o.imgs = {}; await saveOvr(id, o); OVR[id] = o; render(true); } break;
+    case 'pimgrm': { await saveOvr(id, { img: null, imgs: {} }); $('#apane').innerHTML = aProducts(); toast('Foto original restaurada'); } break;
     case 'savecfg': {
-      const p = { rate: +$('#s_rate').value || 12, markup: +$('#s_markup').value || 1, round: +$('#s_round').value || 1, wa: $('#s_wa').value.replace(/\D/g, '') || CFG.wa, banner: $('#s_banner').value.trim() };
-      const np = $('#s_pass').value; if (np) p.passHash = await sha(np);
+      const p = { rate: +$('#s_rate').value || 12, markup: 1 + (+$('#s_markup').value || 0) / 100, round: +$('#s_round').value || 1, wa: $('#s_wa').value.replace(/\D/g, '') || CFG.wa, banner: $('#s_banner').value.trim() };
       await saveCfg(p); render(true); break;
     }
-    case 'testgs': { if (!CFG.gsheet) { toast('Primero falta la URL de Google Sheets'); break; } el.disabled = true; el.textContent = 'Enviando…'; const now = new Date(); await sendSheet({ code: 'BS-PRUEBA', ts: now.getTime(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba', proofData: '' }); el.disabled = false; el.textContent = 'Enviar pedido de prueba'; toast('Enviado. Revisa tu hoja de Google en 1 minuto'); break; }
+    case 'testgs': { if (!CFG.gsheet) { toast('Primero falta la URL de Google Sheets'); break; } el.disabled = true; el.textContent = 'Enviando…'; const now = new Date(); await sendSheet({ code: 'BS-PRUEBA-' + Math.random().toString(36).slice(2, 6).toUpperCase(), ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: 'Prueba', phone: '70000000', items: [{ id: 'rare-soft-pinch-mini', qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, paidDetected: 50, src: 'Prueba', proofs: [] }); el.disabled = false; el.textContent = 'Enviar pedido de prueba'; toast('Enviado. Toca Ver pedidos › Actualizar en 1 minuto'); setTimeout(loadOrders, 6000); break; }
     case 'savegs': { const u = $('#s_gs').value.trim(); if (u && !/^https:\/\/script\.google\.com\//.test(u)) { toast('La URL debe empezar con https://script.google.com/'); return; } await saveCfg({ gsheet: u }); break; }
-    case 'copygs': try { await navigator.clipboard.writeText(GS_CODE); toast('Código copiado'); } catch (x) { toast('Selecciona el código y cópialo manualmente.'); } break;
+    case 'copygs': try { await navigator.clipboard.writeText(GS_CODE(akey())); toast('Código copiado'); } catch (x) { toast('Selecciona el código y cópialo manualmente.'); } break;
   }
 });
 $('#menuBtn').addEventListener('click', () => $('#nav').classList.toggle('open'));
@@ -1445,25 +1687,25 @@ document.addEventListener('change', async e => {
   const el = e.target, k = el.dataset.in; if (!k) return;
   if (k === 'sort') { st.f.sort = el.value; fillCatalog(); }
   else if (k === 'abrand') { st.abrand = el.value; $('#apane').innerHTML = aProducts(); }
-  else if (k === 'proof' && el.files[0]) { try { const c = await compress(el.files[0], 1200, .75); ck.proof = c.data; ck.proofBlob = c.blob; softRender(true); } catch (x) { toast('No se pudo leer la imagen. Intenta con otra.'); } }
+  else if (k === 'proof' && el.files[0]) { const f = el.files[0]; el.value = ''; addProof(f); }
   else if (k === 'ovr') {
     const id = el.dataset.id, f = el.dataset.k;
     const v = f === 'hidden' ? !el.checked : el.value === '' ? '' : +el.value;
     await saveOvr(id, { [f]: v }); const pn = $('#apane'); if (pn) { const y = window.scrollY; pn.innerHTML = aProducts(); window.scrollTo(0, y); } toast('Guardado');
   }
-  else if (k === 'pimg' && el.files[0]) { toast('Subiendo foto…'); const u = await uploadImg(el.files[0]); await saveOvr(el.dataset.id, { img: u }); $('#apane').innerHTML = aProducts(); toast('Foto guardada'); }
+  else if (k === 'pimg' && el.files[0]) { const id = el.dataset.id; toast('Subiendo foto…'); const u = await uploadImg(el.files[0], id); if (u) { OVR = { ...OVR, [id]: { ...(OVR[id] || {}), img: u } }; $('#apane').innerHTML = aProducts(); toast('Foto guardada. Tus clientas la ven en 1 minuto'); setTimeout(() => syncStore(), 8000); } else toast('No se pudo subir la foto. Revisa tu internet.'); }
   else if (k === 'pvid' && el.files[0]) {
     if (assets) { try { toast('Subiendo video…'); const a = await assets.upload(el.files[0]); await saveOvr(el.dataset.id, { video: a.url || ('/_blob/' + a.id) }); toast('Video guardado'); } catch (x) { toast('No se pudo subir el video.'); } }
     else { const u = URL.createObjectURL(el.files[0]); OVR[el.dataset.id] = { ...(OVR[el.dataset.id] || {}), video: u }; toast('Vista previa del video solo en esta sesión. Se guardará cuando la web tenga almacenamiento.'); }
     $('#apane').innerHTML = aProducts();
   }
-  else if (k === 'qrimg' && el.files[0]) { const u = await uploadImg(el.files[0], 900); await saveCfg({ qr: u }); render(true); }
+  else if (k === 'qrimg' && el.files[0]) { toast('Subiendo QR…'); const u = await uploadImg(el.files[0], '_qr', 900); if (u) { CFG = { ...CFG, qr: u }; render(true); toast('QR guardado'); setTimeout(() => syncStore(), 8000); } else toast('No se pudo subir el QR.'); }
   else if (k === 'ostatus') {
     const code = el.dataset.code, s = el.value;
     allOrdersLocal = allOrdersLocal.map(o => o.code === code ? { ...o, status: s } : o); LS.set('bs_orders_all', allOrdersLocal);
     if (adminOrders) adminOrders = adminOrders.map(o => o.code === code ? { ...o, status: s } : o);
-    if (db) { try { await db.doc('orders/' + code).update({ status: s }); } catch (x) {} }
-    toast('Estado actualizado: ' + s);
+    const ok = await sendSheet({ a: 'estado', k: akey(), code, status: s });
+    toast(ok ? 'Estado actualizado: ' + s : 'No se pudo guardar el estado. Revisa tu internet.');
   }
   else if (k === 'tphoto' && el.files[0]) {
     const f = el.files[0]; el.value = ''; loadPhoto(f);
@@ -1486,6 +1728,7 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#chat').c
 $('#yr').textContent = new Date().getFullYear();
 initChat();
 render();
+syncStore(); syncStatuses();
 (async () => {
   try {
     if (!window.claude || !window.claude.use) return;
