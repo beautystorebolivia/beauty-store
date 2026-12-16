@@ -748,7 +748,7 @@ function srvLine() {
   if (!CFG.gsheet) return '⚠️ Sin conexión: los pedidos de tus clientas no llegan. Revisa la pestaña Conexión.';
   if (srv.orders === 'old') return '⚠️ Tu hoja tiene el código antiguo. Ve a Conexión y actualízalo (2 minutos) para ver aquí los pedidos de todas tus clientas.';
   if (srv.orders === 'key') return '⚠️ La clave del código no coincide. Ve a Conexión, copia el código otra vez y actualízalo.';
-  if (srv.orders === 'off') return '⚠️ No pude conectar con tu hoja. Revisa tu internet y toca Actualizar.';
+  if (srv.orders === 'off') return '⚠️ Los pedidos de tus otras clientas aún no llegan aquí: falta un paso (ve a Conexión).';
   if (srv.orders === 'ok') return '✓ Conectado · pedidos de todas tus clientas, desde cualquier celular · actualizado ' + new Date(srv.ordersAt).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
   return 'Conectando con tu hoja…';
 }
@@ -776,7 +776,7 @@ function aOrders() {
   const l = f === 'todos' ? all : all.filter(o => o.status === f);
   const pend = all.filter(o => o.status === 'Por verificar');
   const sold = all.filter(o => o.status !== 'Cancelado').reduce((s, o) => s + (+o.toPay || 0), 0), rest = all.filter(o => o.status !== 'Cancelado' && o.status !== 'Entregado').reduce((s, o) => s + (+o.rest || 0), 0);
-  const warn = srv.orders === 'old' || srv.orders === 'key' ? `<div class="box" style="border:2px solid #e0a100;background:#fff8e6;margin-bottom:14px"><b>⚠️ Los pedidos de tus clientas todavía no llegan a este panel.</b><p class="sm" style="margin:6px 0 10px">Falta actualizar el código de tu hoja de Google (una sola vez). Sin eso, los pedidos nuevos no se registran aquí.</p><button class="btn" data-act="atab" data-v="conexion">Ver los pasos</button></div>` : '';
+  const warn = srv.orders === 'old' || srv.orders === 'key' || srv.orders === 'off' ? `<div class="box" style="border:2px solid #e0a100;background:#fff8e6;margin-bottom:14px"><b>⚠️ Los pedidos de tus clientas todavía no llegan a este panel.</b><p class="sm" style="margin:6px 0 10px">Falta actualizar el código de tu hoja de Google (una sola vez). Sin eso, los pedidos nuevos no se registran aquí.</p><button class="btn" data-act="atab" data-v="conexion">Ver los pasos</button></div>` : '';
   return `${warn}<div class="kpis"><div><b>${all.length}</b><span class="sm mut">pedidos</span></div><div><b style="color:var(--red2)">${pend.length}</b><span class="sm mut">por verificar</span></div><div><b>${fmt(sold)}</b><span class="sm mut">cobrado por QR</span></div><div><b>${fmt(rest)}</b><span class="sm mut">saldos por cobrar</span></div></div>
 <div class="ofil">${['todos', ...STATES].map(s => `<button class="chip ${f === s ? 'on' : ''}" data-act="ofil" data-v="${s}">${s === 'todos' ? 'Todos' : s}</button>`).join('')}</div>
 ${adminOrders === null && CFG.gsheet ? '<div class="ocards"><div class="ocard sk"></div><div class="ocard sk"></div></div>' : l.length ? `<div class="ocards">${l.map(oCard).join('')}</div>` : `<div class="box"><p style="margin:0">${all.length ? 'No hay pedidos con este estado.' : 'Aún no hay pedidos. Cuando una clienta confirme su pago, aparecerá aquí con su nombre, celular, productos y comprobante.'}</p></div>`}`;
@@ -836,10 +836,29 @@ function probar() { nuevo_({ code: 'BS-PRUEBA', ts: Date.now(), name: 'Prueba', 
 function hoja_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName('Pedidos');
-  if (sh && sh.getLastRow() > 0 && sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].length !== COLS.length) { sh.setName('Pedidos anteriores ' + Date.now()); sh = null; }
+  let viejos = [];
+  if (sh && sh.getLastRow() > 0 && sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].length !== COLS.length) {
+    if (sh.getLastRow() > 1) viejos = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+    sh.setName('Pedidos anteriores ' + Date.now()); sh = null;
+  }
   if (!sh) sh = ss.insertSheet('Pedidos', 0);
   if (sh.getLastRow() === 0) { sh.appendRow(COLS); sh.setFrozenRows(1); sh.getRange(1, 1, 1, COLS.length).setFontWeight('bold'); }
+  viejos.forEach(r => { try { pasar_(sh, r); } catch (x) {} });
   return sh;
+}
+// Copia un pedido hecho con el código antiguo al formato nuevo, para que se vea en el panel
+function pasar_(sh, r) {
+  if (!r[0]) return;
+  const dt = r[1] instanceof Date ? r[1] : new Date(r[1]);
+  const pct = /50/.test(String(r[6])) ? 50 : 100;
+  const items = String(r[4] || '').split(/,\\s*(?=\\d+x )/).filter(String).map(t => {
+    const m = t.match(/^(\\d+)x (.*?)(?: \\(([^)]*)\\))?$/); return m ? { qty: +m[1], name: m[2], opt: m[3] || '' } : { qty: 1, name: t, opt: '' };
+  });
+  const link = String(r[9] || '').indexOf('http') === 0 ? String(r[9]) : '';
+  const d = { code: String(r[0]), ts: isNaN(dt) ? Date.now() : dt.getTime(), date: isNaN(dt) ? '' : Utilities.formatDate(dt, 'America/La_Paz', 'dd/MM/yy HH:mm'),
+    name: String(r[2] || ''), phone: String(r[3] || ''), items: items, total: +r[5] || 0, pct: pct, toPay: +r[7] || 0, rest: +r[8] || 0,
+    proofs: link ? [link] : [], status: r[10] || 'Por verificar', src: String(r[11] || '') };
+  sh.appendRow([d.code, dt, d.name, "'" + d.phone, r[4], d.total, pct == 50 ? 'Reserva 50%' : 'Compra 100%', d.toPay, d.rest, 'Ver comprobante', link, d.status, d.src, '', JSON.stringify(d)]);
 }
 function salida_(o, cb) {
   const s = JSON.stringify(o);
