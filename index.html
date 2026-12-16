@@ -276,7 +276,7 @@ section.band{padding:64px 0}
 .ok .code{font-family:var(--serif);font-size:34px;color:var(--g)}
 
 /* faq / pages */
-.pg{padding:40px 0 70px}
+.pg{padding:40px 20px 70px}
 details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 18px;margin-bottom:10px}
 summary{cursor:pointer;font-weight:700;padding:16px 0;list-style:none;display:flex;justify-content:space-between;gap:10px}
 summary::after{content:"+";font-size:22px;color:var(--red);line-height:1}
@@ -824,6 +824,18 @@ img.rcing{filter:blur(3px) saturate(.4);transition:filter .3s}img.rcd{animation:
 .tsug{display:flex;align-items:center;gap:10px;width:100%;border:1.5px solid rgba(214,51,96,.45);background:rgba(214,51,96,.08);color:inherit;font:inherit;font-size:14px;padding:10px 14px;border-radius:16px;cursor:pointer;animation:cardin .4s both}
 .tsug span{width:22px;height:22px;border-radius:50%;flex:none;box-shadow:0 0 0 2px #fff,0 2px 6px rgba(0,0,0,.25)}
 .tsug.on{border-color:#1f9d55;background:rgba(31,157,85,.1)}
+.okthumbs{display:flex;justify-content:center;gap:10px;margin:18px 0 4px;flex-wrap:wrap}
+.okthumbs img{width:84px;height:84px;object-fit:cover;border-radius:18px;background:#fff;box-shadow:0 8px 20px rgba(90,15,37,.12);animation:cardin .5s both}
+.owned{display:flex;gap:12px;align-items:center;margin:14px 0 4px;padding:12px 14px;border-radius:16px;background:rgba(31,157,85,.08);border:1.5px solid rgba(31,157,85,.35);color:#14532d;text-decoration:none;animation:cardin .4s both}
+.owned>span:first-child{width:30px;height:30px;border-radius:50%;background:#1f9d55;color:#fff;display:grid;place-items:center;font-weight:800;flex:none}
+.owned b{display:block}.owned small{display:block;font-size:13px;opacity:.85}
+.myord{display:grid;gap:12px;margin-top:18px}
+.mo{display:flex;gap:14px;align-items:center;padding:14px;border-radius:20px;background:#fff;border:1px solid var(--line);color:inherit;text-decoration:none;transition:transform .2s,box-shadow .2s}
+.mo:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(90,15,37,.1)}
+.moimg{display:flex;flex:none}.moimg img{width:58px;height:58px;object-fit:cover;border-radius:14px;border:2px solid #fff;background:#fff}.moimg img+img{margin-left:-22px}
+.motx{flex:1;min-width:0;display:grid;gap:3px}.motx b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.motx small{color:var(--mut,#8a6070);font-size:13px}
+.motag{justify-self:start;font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px}.motag.res{background:#fff1d6;color:#8a5a00}.motag.buy{background:rgba(31,157,85,.12);color:#17723f}
+.mo .ar{font-size:20px;color:var(--red)}
 @media (prefers-reduced-motion:reduce){.wd>span,[data-in1],.xstage,.pc,.ctile{animation:none!important;opacity:1!important;transform:none!important}.mtrack{animation:none}.rsplit .bar i{width:50%}.pst{transition:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -835,7 +847,7 @@ img.rcing{filter:blur(3px) saturate(.4);transition:filter .3s}img.rcd{animation:
   <header class="top"><div class="wrap">
     <a class="logo" href="#inicio">Beauty <i>Store</i></a>
     <nav class="nav" id="nav">
-      <a href="#inicio">Inicio</a><a href="#marcas">Marcas</a><a href="#catalogo">Catálogo</a><a href="#faq">Preguntas</a><a href="#sobre">Sobre mí</a><a href="#contacto">Contacto</a>
+      <a href="#inicio">Inicio</a><a href="#marcas">Marcas</a><a href="#catalogo">Catálogo</a><a href="#faq">Preguntas</a><a href="#sobre">Sobre mí</a><a href="#contacto">Contacto</a><a href="#mispedidos">Mis pedidos</a>
     </nav>
     <div class="tools">
       <a class="btn dark appbtn" href="#app" style="min-height:42px;padding:0 16px">Abrir la app</a>
@@ -878,8 +890,8 @@ img.rcing{filter:blur(3px) saturate(.4);transition:filter .3s}img.rcd{animation:
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal"><div id="modalBody"></div></div>
 
-<script src="config.js"></script>
-<script src="data.js"></script>
-<script src="app.js"></script>
+<script src="config.js?v=4"></script>
+<script src="data.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

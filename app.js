@@ -494,6 +494,7 @@ function vProduct(id) {
 <div class="pi"><a class="bn" href="${L('marca-' + b.id)}">${esc(b.name)}</a><h1>${esc(p.name)}</h1>
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${stockBadge(p)}<span class="mut sm">${esc([p.finish, p.optType === 'Tamaño' ? p.opts[i].n : p.size].filter(Boolean).join(' · '))}</span></div>
 <p class="price" style="margin:16px 0 4px">${fmt(pr)}</p><p class="mut sm">Reserva hoy con ${fmt(Math.ceil(pr / 2))} (50%)</p>
+${(() => { const o = myOrders.find(o => o.items.some(x => x.id === p.id)); return o ? `<a class="owned" href="${L('pedido-' + o.code)}"><span>✓</span><span><b>Ya ${o.pct === 50 ? 'reservaste' : 'compraste'} este producto</b><small>Pedido ${esc(o.code)} · ${esc(o.status || 'Por verificar')} · Ver pedido</small></span></a>` : ''; })()}
 <p style="margin:16px 0 0;font-weight:700">${p.optType}: <span style="font-weight:500">${esc(p.opts[i].n)}</span></p>
 <div class="opts">${p.opts.map((x, j) => x.hex ? `<button class="sw ${j === i ? 'on' : ''}" style="background:${x.hex}" data-act="opt" data-id="${p.id}" data-i="${j}" aria-label="${esc(x.n)}" title="${esc(x.n)}"></button>` : `<button class="szo ${j === i ? 'on' : ''}" data-act="opt" data-id="${p.id}" data-i="${j}">${esc(x.n)} · ${fmt(priceOf(p, j))}</button>`).join('')}</div>
 <div class="buy"><div class="qty"><button data-act="qty" data-d="-1" aria-label="Menos">−</button><span>${st.qty}</span><button data-act="qty" data-d="1" aria-label="Más">+</button></div>
@@ -564,11 +565,13 @@ function vOk(code) {
   const o = myOrders.find(x => x.code === code);
   if (!o) return `<div class="wrap empty"><h1>Pedido no encontrado</h1><a class="btn" href="${L('inicio')}">Ir al inicio</a></div>`;
   return `<div class="wrap"><div class="ck ok"><div class="tick"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg></div>
-<h1>¡Gracias, ${esc(o.name.split(' ')[0])}!</h1><p class="mut">Recibimos tu pedido y tu comprobante. Lo verificamos y te escribimos.</p><p class="code">${esc(o.code)}</p>
+<h1>${o.pct === 50 ? '¡Reserva confirmada!' : '¡Compra confirmada!'}</h1><p class="mut">Gracias, ${esc(o.name.split(' ')[0])}. ${o.pct === 50 ? 'Reservaste' : 'Compraste'} ${o.items.length > 1 ? 'estos productos' : 'este producto'}. Recibimos tu comprobante: lo verificamos y te escribimos por WhatsApp.</p>
+<div class="okthumbs">${o.items.map(x => { const p = PM[x.id]; const u = p && imgFor(p); return u ? `<img src="${esc(u)}" alt="${esc(x.name)}">` : ''; }).join('')}</div>
+<p class="sm mut" style="margin:14px 0 2px">Tu código de pedido</p><p class="code">${esc(o.code)}</p>
 <div class="box" style="text-align:left">${o.items.map(x => `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>${x.qty}× ${esc(x.name)} · ${esc(x.opt)}</span><b>${fmt(x.price * x.qty)}</b></div>`).join('')}
 <div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div style="display:flex;justify-content:space-between"><span>Pagado ${o.pct === 50 ? '(50%)' : '(100%)'}</span><b>${fmt(o.toPay)}</b></div>${o.rest ? `<div style="display:flex;justify-content:space-between"><span>Saldo al recibir</span><b>${fmt(o.rest)}</b></div>` : ''}<div class="sm mut" style="margin-top:6px">Estado: Por verificar · ${esc(o.date)}</div></div></div>
 <a class="btn wa block" href="${waLink(orderText(o))}" target="_blank" rel="noopener">${IC.wa}Enviar mi pedido por WhatsApp para coordinar la entrega</a>
-<a class="btn ghost block" style="margin-top:10px" href="${inApp ? '#app-perfil' : '#app'}">${inApp ? 'Ver mis pedidos' : 'Sigue tu pedido en la app'}</a></div></div>`;
+<a class="btn ghost block" style="margin-top:10px" href="${inApp ? '#app-perfil' : '#mispedidos'}">Ver mis pedidos</a></div></div>`;
 }
 async function compress(file, max = 1000, q = .72) {
   const url = URL.createObjectURL(file);
@@ -579,6 +582,16 @@ async function compress(file, max = 1000, q = .72) {
   const data = cv.toDataURL('image/jpeg', q);
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', q));
   return { data, blob };
+}
+async function sendSheet(d) {
+  if (!CFG.gsheet || !/^https:\/\/script\.google\.com\//.test(CFG.gsheet)) return false;
+  const body = JSON.stringify(d);
+  try {
+    await Promise.race([fetch(CFG.gsheet, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body }), new Promise(r => setTimeout(r, 9000))]);
+    return true;
+  } catch (e) {
+    try { return navigator.sendBeacon(CFG.gsheet, new Blob([body], { type: 'text/plain' })); } catch (x) { return false; }
+  }
 }
 async function confirmOrder() {
   const t = cartTotal(), pay = ck.pct === 50 ? Math.ceil(t / 2) : t, now = new Date();
@@ -594,7 +607,7 @@ async function confirmOrder() {
   if (db) { try { await db.doc('orders/' + code).set(o); synced = true; } catch (e) {} }
   o.synced = synced;
   if (CFG.gsheet && /^https:\/\/script\.google\.com\//.test(CFG.gsheet)) {
-    try { fetch(CFG.gsheet, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ ...o, proofData: o.proofData || ck.proof || '' }) }).catch(() => {}); } catch (e) {}
+    await sendSheet({ ...o, proofData: o.proofData || ck.proof || '' });
   }
   const local = { ...o }; if (local.proofData && local.proofData.length > 150000) local.proofData = '';
   myOrders.unshift(local); LS.set('bs_orders', myOrders.slice(0, 40));
@@ -629,6 +642,13 @@ const vContact = () => `<div class="wrap pg"><div class="two"><div><h1>Contacto<
 <a class="btn wa" data-wa="general" href="#" target="_blank" rel="noopener">${IC.wa}Abrir WhatsApp</a>
 <div class="box" style="margin-top:24px"><h3>Entregas</h3><p class="mut" style="margin:0">A toda Bolivia. Coordinamos la entrega o el envío a tu ciudad por WhatsApp después del pago.</p></div></div>
 <div><div class="box"><h3>Redes de las marcas</h3>${BRANDS.map(b => `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><b>${esc(b.name)}</b><div class="msoc">${socLinks(b)}</div></div>`).join('')}</div></div></div></div>`;
+const ordLabel = o => o.pct === 50 ? 'Reservado · pagaste 50%' : 'Comprado · pagaste 100%';
+function vMyOrders() {
+  if (!myOrders.length) return `<div class="wrap pg"><h1>Mis pedidos</h1><p class="mut">Aún no tienes pedidos en este celular. Cuando compres o reserves, tu pedido aparece aquí con su código.</p><a class="btn" href="${L('catalogo')}">Ver catálogo</a></div>`;
+  return `<div class="wrap pg"><h1>Mis pedidos</h1><p class="mut">Tus compras y reservas hechas desde este celular.</p><div class="myord">${myOrders.map(o => `<a class="mo" href="${L('pedido-' + o.code)}">
+<div class="moimg">${o.items.slice(0, 3).map(x => { const p = PM[x.id]; const u = p && imgFor(p); return u ? `<img src="${esc(u)}" alt="">` : ''; }).join('')}</div>
+<div class="motx"><span class="motag ${o.pct === 50 ? 'res' : 'buy'}">${ordLabel(o)}</span><b>${esc(o.items.map(x => x.name).join(', '))}</b><small>${esc(o.code)} · ${esc(o.date || '')}</small><small>Total ${fmt(o.total)}${o.rest ? ` · Saldo al recibir ${fmt(o.rest)}` : ''} · Estado: ${esc(o.status || 'Por verificar')}</small></div><span class="ar">→</span></a>`).join('')}</div></div>`;
+}
 const vFavs = () => { const l = favs.map(id => PM[id]).filter(Boolean); return `<div class="wrap pg"><h1>Favoritos</h1>${l.length ? grid(l) : `<p class="mut">Toca el corazón de un producto para guardarlo aquí.</p><a class="btn" href="${L('catalogo')}">Explorar</a>`}</div>`; };
 
 /* ============ panel de administración ============ */
@@ -716,7 +736,7 @@ const aSheets = () => `<div class="box"><h3>Conectar con Google Sheets</h3>
 ${CFG.gsheet ? '<p style="background:rgba(31,157,85,.1);border:1px solid rgba(31,157,85,.4);color:#17723f;padding:12px 14px;border-radius:14px;font-weight:700;margin:10px 0">✓ Conectado. Cada pedido de tus clientas se anota en tu hoja “Pedidos” y te llega un correo a tu Gmail.</p>' : ''}<p class="mut">Cada pedido agrega una fila con código, nombre, celular, fecha y hora, productos, monto y comprobante.</p>
 <ol class="sm" style="padding-left:18px;line-height:1.8"><li>Crea una hoja nueva en Google Sheets.</li><li>Ve a <b>Extensiones › Apps Script</b>, borra lo que haya y pega el código de abajo.</li><li>Toca <b>Implementar › Nueva implementación › Aplicación web</b>. Ejecutar como: <b>Yo</b>. Acceso: <b>Cualquier persona</b>.</li><li>Autoriza los permisos y copia la URL que termina en <b>/exec</b>.</li><li>Pégala aquí abajo y guarda.</li></ol>
 <label class="sm" style="font-weight:700">URL de la aplicación web<input id="s_gs" value="${esc(CFG.gsheet)}" placeholder="https://script.google.com/macros/s/…/exec" style="margin-top:6px"></label>
-<button class="btn" data-act="savegs" style="margin-top:12px">Guardar URL</button></div>
+<button class="btn" data-act="savegs" style="margin-top:12px">Guardar URL</button> <button class="btn dark" data-act="testgs" style="margin-top:12px">Enviar pedido de prueba</button><p class="xs mut" style="margin-top:8px">El botón de prueba agrega una fila “BS-PRUEBA” a tu hoja y te manda un correo. Revisa tu hoja en 1 minuto.</p></div>
 <div class="box"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3 style="margin:0">Código para Apps Script</h3><button class="btn ghost" data-act="copygs">Copiar</button></div><pre style="background:var(--rose);padding:14px;border-radius:12px;font-size:13px;margin-top:12px"><code>${esc(GS_CODE)}</code></pre></div>`;
 
 async function saveOvr(id, patch) {
@@ -920,7 +940,7 @@ function initChat() {
   else botSay('¡Hola! Soy <b>Bella</b> 💕, la asistente de Beauty Store. Te ayudo a encontrar tu tono, ver precios en bolivianos, pagar con QR, reservar con el 50% o seguir tu pedido. ¿Qué buscas hoy?');
   setChips();
   $('#chatForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#chatIn').value; $('#chatIn').value = ''; ask(v); });
-  try { if (!sessionStorage.getItem('bs_teaser')) setTimeout(() => { if (!$('#chat').classList.contains('open') && !inApp) { $('#cteaser').classList.add('show'); sessionStorage.setItem('bs_teaser', '1'); } }, 6500); } catch (e) {}
+  try { if (!sessionStorage.getItem('bs_teaser')) setTimeout(() => { if (!$('#chat').classList.contains('open') && !inApp && !/^(checkout|pedido-|mispedidos|carrito|admin)/.test(cur())) { $('#cteaser').classList.add('show'); sessionStorage.setItem('bs_teaser', '1'); } }, 6500); } catch (e) {}
 }
 
 /* ============ APP ============ */
@@ -1235,6 +1255,7 @@ function webView(h) {
   if (h === 'checkout') return vCheckout();
   if (h.startsWith('pedido-')) return vOk(h.slice(7));
   if (h === 'favoritos') return vFavs();
+  if (h === 'mispedidos') return vMyOrders();
   if (h === 'faq') return vFaq();
   if (h === 'sobre') return vAbout();
   if (h === 'contacto') return vContact();
@@ -1404,6 +1425,7 @@ document.addEventListener('click', async e => {
       const np = $('#s_pass').value; if (np) p.passHash = await sha(np);
       await saveCfg(p); render(true); break;
     }
+    case 'testgs': { if (!CFG.gsheet) { toast('Primero falta la URL de Google Sheets'); break; } el.disabled = true; el.textContent = 'Enviando…'; const now = new Date(); await sendSheet({ code: 'BS-PRUEBA', ts: now.getTime(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba', proofData: '' }); el.disabled = false; el.textContent = 'Enviar pedido de prueba'; toast('Enviado. Revisa tu hoja de Google en 1 minuto'); break; }
     case 'savegs': { const u = $('#s_gs').value.trim(); if (u && !/^https:\/\/script\.google\.com\//.test(u)) { toast('La URL debe empezar con https://script.google.com/'); return; } await saveCfg({ gsheet: u }); break; }
     case 'copygs': try { await navigator.clipboard.writeText(GS_CODE); toast('Código copiado'); } catch (x) { toast('Selecciona el código y cópialo manualmente.'); } break;
   }
