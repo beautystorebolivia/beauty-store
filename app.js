@@ -949,8 +949,9 @@ function aTry() {
 <div class="tcams"><button class="tcam main ${T.live ? 'on' : ''}" data-act="tlive">${IC.cam.replace('<svg', '<svg width="20" height="20"')}<span>${T.live ? 'Cámara activa' : 'Cámara en vivo'}</span></button><label class="tcam"><input type="file" accept="image/*" capture="user" data-in="tphoto" hidden><span>Tomar foto</span></label><label class="tcam"><input type="file" accept="image/*" data-in="tphoto" hidden><span>Galería</span></label></div>
 ${T.loading ? '<p class="sm" style="margin:0;color:var(--red);text-align:center">Cargando tu foto…</p>' : ''}
 <div class="tbox" id="tbox">${T.photo || T.live ? '<canvas id="tcv" width="600" height="800"></canvas>' : faceSVG(T.mode === 'Labios' && !T.before ? c : null, T.mode === 'Mejillas' && !T.before ? c : null, T.mode === 'Base' && !T.before ? c : null, T.inten)}
-${T.live ? `<div class="hint">${T.mode === 'Base' ? 'El tono se aplica en todo el rostro' : 'Toca tus ' + (T.mode === 'Labios' ? 'labios' : 'mejillas') + ' para ubicar el color'}</div>` : ''}${T.photo && !T.live ? `<div class="hint">${T.mode === 'Labios' ? (T.lips ? 'Toca otra vez para mover el color' : 'Toca el centro de tus labios') : T.mode === 'Mejillas' ? (T.cheeks.length < 2 ? `Toca tu mejilla ${T.cheeks.length ? 'derecha' : 'izquierda'}` : 'Listo. Toca para volver a marcar') : 'El tono se aplica en todo el rostro'}</div>` : ''}
+<div class="hint" id="thint" style="display:none"></div>
 <button class="cmp" data-act="before">${T.before ? 'Ver con tono' : 'Antes / después'}</button></div>
+<div id="tsug"></div>
 <div class="tprods">${l.map(x => `<button class="${x.id === T.pid ? 'on' : ''}" data-act="tprod" data-id="${x.id}"><span class="xs mut">${esc(BR[x.brand].name)}</span><br>${esc(x.name.length > 26 ? x.name.slice(0, 25) + '…' : x.name)}</button>`).join('')}</div>
 <div><b class="sm">${esc(p.opts[T.i].n)}</b><div class="opts">${p.opts.map((o, j) => `<button class="sw ${j === T.i ? 'on' : ''}" style="background:${o.hex}" data-act="topt" data-i="${j}" aria-label="${esc(o.n)}"></button>`).join('')}</div></div>
 <label class="range">Intensidad<input type="range" min="0.2" max="1" step="0.05" value="${T.inten}" data-in="tinten"></label>
@@ -959,34 +960,141 @@ ${T.photo || T.live ? `<button class="btn ghost" data-act="tmodel">Volver a la m
 <div class="buy2"><button class="btn" data-act="add" data-id="${p.id}" data-i="${T.i}">Añadir · ${fmt(priceOf(p, T.i))}</button><a class="btn ghost" href="#app-p-${p.id}" data-act="tryp" data-id="${p.id}" data-i="${T.i}">Ver producto</a></div>
 <p class="xs mut">Tu foto se procesa solo en tu celular; no se sube a ningún lado.</p></div>`;
 }
+/* ===== probador con reconocimiento de rostro (MediaPipe Face Landmarker, archivos en /mp) ===== */
+const FM = { lm: null, loading: false, ready: false, fail: false, pts: null, seen: 0, skin: null, sugT: 0, t: 0 };
+const LIP_O = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
+const LIP_I = [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95];
+const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+const EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+const EYE_R = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398];
+const BROW_L = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
+const BROW_R = [300, 293, 334, 296, 336, 285, 295, 282, 283, 276];
+async function faceInit() {
+  if (FM.ready || FM.loading || FM.fail) return FM.ready;
+  FM.loading = true; tryHint();
+  try {
+    const v = await import(new URL('mp/vision_bundle.mjs', location.href).href);
+    const fs = await v.FilesetResolver.forVisionTasks(new URL('mp/wasm', location.href).href);
+    const mk = d => v.FaceLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: new URL('mp/face_landmarker.task', location.href).href, delegate: d }, runningMode: 'VIDEO', numFaces: 1, minFaceDetectionConfidence: .4, minTrackingConfidence: .4 });
+    try { FM.lm = await mk('GPU'); } catch (e) { FM.lm = await mk('CPU'); }
+    FM.ready = true;
+  } catch (e) { FM.fail = true; console.warn('face', e); }
+  FM.loading = false; tryHint(); if (T.photo) detectPhoto(); else drawTry();
+  return FM.ready;
+}
+/* calcula dónde cae la fuente dentro del lienzo (recorte tipo cover) */
+function fit(W, H, sw, sh) { const sc = Math.max(W / sw, H / sh), dw = sw * sc, dh = sh * sc; return { ox: (W - dw) / 2, oy: (H - dh) / 2, dw, dh }; }
+function setPts(res, W, H, sw, sh, mirror, smooth) {
+  const f = res && res.faceLandmarks && res.faceLandmarks[0];
+  if (!f) { FM.seen++; if (FM.seen > 8) FM.pts = null; return; }
+  FM.seen = 0; const g = fit(W, H, sw, sh);
+  const n = f.map(p => { let x = g.ox + p.x * g.dw; if (mirror) x = W - x; return { x, y: g.oy + p.y * g.dh }; });
+  if (smooth && FM.pts && FM.pts.length === n.length) { const k = .55; FM.pts = n.map((p, i) => ({ x: FM.pts[i].x * (1 - k) + p.x * k, y: FM.pts[i].y * (1 - k) + p.y * k })); }
+  else FM.pts = n;
+}
+function detectPhoto() {
+  if (!FM.ready || !T.photo) return drawTry();
+  try { for (let k = 0; k < 3; k++) { FM.t = Math.max(FM.t + 1, performance.now()); setPts(FM.lm.detectForVideo(T.photo, FM.t), 600, 800, T.photo.width, T.photo.height, false, false); } } catch (e) { FM.pts = null; }
+  FM.skin = null; drawTry(); tryHint();
+}
+function tryHint() {
+  const h = $('#thint'); if (!h) return;
+  let t = '';
+  if (T.live || T.photo) {
+    if (FM.loading) t = 'Preparando el probador… (solo la primera vez)';
+    else if (FM.ready && !FM.pts) t = 'Pon tu cara de frente, con buena luz';
+    else if (!FM.ready && T.photo) t = T.mode === 'Labios' ? (T.lips ? 'Toca otra vez para mover el color' : 'Toca el centro de tus labios') : T.mode === 'Mejillas' ? (T.cheeks.length < 2 ? 'Toca tus mejillas' : 'Listo') : '';
+  }
+  h.textContent = t; h.style.display = t ? '' : 'none';
+}
+/* máscara suave: se dibuja pequeña y se agranda, así los bordes quedan difuminados (funciona en todos los iPhone) */
+const MK = { m: null, c: null };
+function softMask(W, H, draw, q) {
+  const s = q || 4; if (!MK.m) { MK.m = document.createElement('canvas'); MK.c = document.createElement('canvas'); }
+  const m = MK.m; m.width = Math.ceil(W / s); m.height = Math.ceil(H / s);
+  const x = m.getContext('2d'); x.setTransform(1 / s, 0, 0, 1 / s, 0, 0); x.fillStyle = '#fff'; draw(x);
+  return m;
+}
+function layer(W, H, color, mask) {
+  const c = MK.c; c.width = W; c.height = H; const x = c.getContext('2d');
+  x.fillStyle = color; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'destination-in'; x.imageSmoothingEnabled = true; x.drawImage(mask, 0, 0, W, H); x.globalCompositeOperation = 'source-over';
+  return c;
+}
+const poly = (x, P, ids) => { ids.forEach((i, k) => k ? x.lineTo(P[i].x, P[i].y) : x.moveTo(P[i].x, P[i].y)); x.closePath(); };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function hexRgb(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
+function luma([r, g, b]) { return .299 * r + .587 * g + .114 * b; }
+function sampleSkin(x, P) {
+  let r = 0, g = 0, b = 0, n = 0;
+  [50, 280, 151, 101, 330].forEach(i => { const p = P[i]; try { const d = x.getImageData(Math.round(p.x) - 4, Math.round(p.y) - 4, 9, 9).data; for (let k = 0; k < d.length; k += 4) { r += d[k]; g += d[k + 1]; b += d[k + 2]; n++; } } catch (e) {} });
+  return n ? [r / n, g / n, b / n] : null;
+}
+/* tono de base sugerido: compara la luz y el matiz de tu piel con los tonos del producto */
+function suggest(p, skin) {
+  if (!skin || !p) return -1; let best = -1, bd = 1e9; const L = luma(skin), rr = skin[0] / (skin[2] + 1);
+  p.opts.forEach((o, i) => { if (!o.hex) return; const c = hexRgb(o.hex); const d = Math.abs(luma(c) - L * 1.08) + 25 * Math.abs(c[0] / (c[2] + 1) - rr); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function showSug() {
+  const el = $('#tsug'); if (!el) return; const p = PM[T.pid]; const i = T.mode === 'Base' ? suggest(p, FM.skin) : -1;
+  if (i < 0) { el.innerHTML = ''; return; }
+  el.innerHTML = `<button class="tsug ${i === T.i ? 'on' : ''}" data-act="topt" data-i="${i}"><span style="background:${p.opts[i].hex}"></span>Tono sugerido para ti: <b>${esc(p.opts[i].n)}</b>${i === T.i ? ' ✓' : ' · Probar'}</button>`;
+}
 function drawTry() {
   const cv = $('#tcv'); if (!cv) return; const x = cv.getContext('2d'), W = cv.width, H = cv.height;
   const src = T.live ? $('#tvid') : T.photo; if (!src) return;
   const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height; if (!sw) return;
-  const sc = Math.max(W / sw, H / sh), dw = sw * sc, dh = sh * sc;
+  if (T.live && FM.ready && src.readyState >= 2) { try { FM.t = Math.max(FM.t + 1, performance.now()); setPts(FM.lm.detectForVideo(src, FM.t), W, H, sw, sh, true, true); } catch (e) {} }
+  const g = fit(W, H, sw, sh);
   x.save(); if (T.live) { x.translate(W, 0); x.scale(-1, 1); }
-  x.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh); x.restore();
+  x.drawImage(src, g.ox, g.oy, g.dw, g.dh); x.restore();
+  const P = FM.pts;
+  if (P && T.mode === 'Base' && (!FM.skin || performance.now() - FM.sugT > 1500)) { FM.skin = sampleSkin(x, P); FM.sugT = performance.now(); showSug(); }
   if (T.before) return;
   const c = PM[T.pid].opts[T.i].hex, a = T.inten;
-  x.save(); x.filter = 'blur(3px)';
-  if (T.mode === 'Labios') {
-    const lp = T.lips || (T.live ? { x: W / 2, y: H * .68 } : null); if (!lp) { x.restore(); return; }
-    const w = 150 * T.size, h = w * .42, cx = lp.x, cy = lp.y;
-    const path = () => { x.beginPath(); x.moveTo(cx - w / 2, cy); x.bezierCurveTo(cx - w * .3, cy - h * .55, cx - w * .12, cy - h * .6, cx, cy - h * .32); x.bezierCurveTo(cx + w * .12, cy - h * .6, cx + w * .3, cy - h * .55, cx + w / 2, cy); x.bezierCurveTo(cx + w * .3, cy + h * .8, cx - w * .3, cy + h * .8, cx - w / 2, cy); x.closePath(); };
-    x.globalCompositeOperation = 'multiply'; x.globalAlpha = a; x.fillStyle = c; path(); x.fill();
-    x.globalCompositeOperation = 'soft-light'; x.globalAlpha = a * .6; path(); x.fill();
-  } else if (T.mode === 'Mejillas') {
-    const pts = T.cheeks.length ? T.cheeks : T.live ? [{ x: W * .32, y: H * .58 }, { x: W * .68, y: H * .58 }] : [];
-    x.filter = 'blur(18px)'; x.globalCompositeOperation = 'multiply';
-    pts.forEach(pt => { const g = x.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 70); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); x.globalAlpha = a * .75; x.fillStyle = g; x.beginPath(); x.ellipse(pt.x, pt.y, 80, 55, 0, 0, 7); x.fill(); });
-  } else {
-    x.filter = 'none'; x.globalCompositeOperation = 'soft-light'; x.globalAlpha = a * .55; x.fillStyle = c; x.fillRect(0, 0, W, H);
+  x.save();
+  if (P) {
+    const fw = dist(P[234], P[454]);
+    if (T.mode === 'Labios') {
+      const m = softMask(W, H, m => { m.beginPath(); poly(m, P, LIP_O); poly(m, P, LIP_I); m.fill('evenodd'); }, 2);
+      const l = layer(W, H, c, m);
+      x.globalAlpha = Math.min(1, a * 1.1); x.globalCompositeOperation = 'color'; x.drawImage(l, 0, 0);
+      x.globalAlpha = a * .55; x.globalCompositeOperation = 'soft-light'; x.drawImage(l, 0, 0);
+      x.globalAlpha = a * .35; x.globalCompositeOperation = 'source-over'; x.drawImage(l, 0, 0);
+    } else if (T.mode === 'Mejillas') {
+      const m = softMask(W, H, m => {
+        [[50, 205, 117], [280, 425, 346]].forEach(([u, v, w]) => {
+          const cx = (P[u].x * 2 + P[v].x + P[w].x) / 4, cy = (P[u].y * 2 + P[v].y + P[w].y) / 4, r = fw * .16;
+          const gr = m.createRadialGradient(cx, cy, 0, cx, cy, r); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.55, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+          m.fillStyle = gr; m.beginPath(); m.ellipse(cx, cy, r * 1.15, r * .85, 0, 0, 7); m.fill();
+        });
+      }, 3);
+      const l = layer(W, H, c, m);
+      x.globalAlpha = a * .55; x.globalCompositeOperation = 'multiply'; x.drawImage(l, 0, 0);
+      x.globalAlpha = a * .6; x.globalCompositeOperation = 'soft-light'; x.drawImage(l, 0, 0);
+      x.globalAlpha = a * .22; x.globalCompositeOperation = 'source-over'; x.drawImage(l, 0, 0);
+    } else {
+      const m = softMask(W, H, m => { m.beginPath(); poly(m, P, OVAL); [EYE_L, EYE_R, BROW_L, BROW_R, LIP_O].forEach(ids => poly(m, P, ids)); m.fill('evenodd'); }, 6);
+      const l = layer(W, H, c, m);
+      x.globalAlpha = a * .5; x.globalCompositeOperation = 'color'; x.drawImage(l, 0, 0);
+      x.globalAlpha = a * .3; x.globalCompositeOperation = 'source-over'; x.drawImage(l, 0, 0);
+      x.globalAlpha = a * .35; x.globalCompositeOperation = 'soft-light'; x.drawImage(l, 0, 0);
+    }
+  } else if (!FM.ready && !FM.loading) {
+    /* respaldo si el reconocimiento no carga: el color va donde tocas */
+    if (T.mode === 'Labios' && T.lips) {
+      const w = 150 * T.size, h = w * .42, cx = T.lips.x, cy = T.lips.y;
+      x.beginPath(); x.moveTo(cx - w / 2, cy); x.bezierCurveTo(cx - w * .3, cy - h * .55, cx - w * .12, cy - h * .6, cx, cy - h * .32); x.bezierCurveTo(cx + w * .12, cy - h * .6, cx + w * .3, cy - h * .55, cx + w / 2, cy); x.bezierCurveTo(cx + w * .3, cy + h * .8, cx - w * .3, cy + h * .8, cx - w / 2, cy); x.closePath();
+      x.globalCompositeOperation = 'color'; x.globalAlpha = a; x.fillStyle = c; x.fill();
+    } else if (T.mode === 'Mejillas') {
+      T.cheeks.forEach(pt => { const gr = x.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 70); gr.addColorStop(0, c); gr.addColorStop(1, 'rgba(0,0,0,0)'); x.globalCompositeOperation = 'multiply'; x.globalAlpha = a * .6; x.fillStyle = gr; x.beginPath(); x.arc(pt.x, pt.y, 70, 0, 7); x.fill(); });
+    } else if (T.mode === 'Base') { x.globalCompositeOperation = 'soft-light'; x.globalAlpha = a * .5; x.fillStyle = c; x.fillRect(0, 0, W, H); }
   }
   x.restore();
 }
 /* foto: la reduce a 1200 px para que no se congele en celulares; si el formato no se puede leer (HEIC), avisa */
 function photoToCanvas(src, w, h) { const k = Math.min(1, 1200 / Math.max(w, h)); const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c; }
-function photoReady(c) { stopLive(); T.photo = c; T.loading = false; T.lips = null; T.cheeks = []; T.before = false; softRender(true); toast(T.mode === 'Base' ? 'Foto lista' : 'Foto lista. Toca tus ' + (T.mode === 'Labios' ? 'labios' : 'mejillas') + ' en la foto'); }
+function photoReady(c) { stopLive(); T.photo = c; T.loading = false; T.lips = null; T.cheeks = []; T.before = false; FM.pts = null; softRender(true); toast('Foto lista'); faceInit().then(ok => ok && detectPhoto()); }
 function photoFail() { T.loading = false; softRender(true); toast('No pude abrir esa foto. Si es de iPhone (HEIC), toma una captura de pantalla de la foto y súbela, o usa “Tomar foto”.'); }
 async function loadPhoto(f) {
   if (!f) return; T.loading = true; softRender(true);
@@ -1004,7 +1112,7 @@ async function startLive() {
     stopLive(); T.photo = null; T.lips = null; T.cheeks = [];
     const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false });
     const v = document.createElement('video'); v.id = 'tvid'; v.playsInline = true; v.muted = true; v.srcObject = s; v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.autoplay = true; v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; document.body.appendChild(v); await v.play();
-    T.live = s; softRender();
+    T.live = s; FM.pts = null; softRender(); faceInit();
     const loop = () => { if (!T.live) return; drawTry(); liveLoop = requestAnimationFrame(loop); }; loop();
   } catch (e) {
     toast(inFrame ? 'Aquí dentro de Claude el navegador bloquea la cámara en vivo. Usa “Tomar foto”; en la versión publicada (GitHub Pages) la cámara en vivo funciona.' : 'No pude abrir la cámara. Si abriste el enlace desde WhatsApp, Instagram o TikTok, ábrelo en Safari o Chrome y toca “Permitir”. También puedes usar “Tomar foto”.');
@@ -1147,7 +1255,7 @@ function render(keep = false) {
     if (!keep) { const ti = TABS.indexOf(h), pi = TABS.indexOf(prevApp); body.classList.remove('pgin', 'fwd', 'bwd'); void body.offsetWidth; body.classList.add('pgin'); if (prevApp && h !== prevApp) body.classList.add(ti >= 0 && pi >= 0 ? (ti > pi ? 'fwd' : 'bwd') : ti >= 0 ? 'bwd' : 'fwd'); prevApp = h; }
     if (!body.dataset.sc) { body.dataset.sc = 1; body.addEventListener('scroll', () => { const hd = $('#ahead'); if (hd) hd.classList.toggle('sc', body.scrollTop > 8); }, { passive: true }); }
     if (h === 'app-tienda') fillCatalog();
-    if (h !== 'app-probar') stopLive(); else drawTry();
+    if (h !== 'app-probar') stopLive(); else { drawTry(); tryHint(); showSug(); }
     if (!SS.get('bs_push')) { SS.set('bs_push', '1'); setTimeout(() => push('Beauty Store', 'Bienvenida. Activa tus alertas y entérate cuando llega rhode o Centella.'), 2200); }
   } else {
     stopLive();
@@ -1336,7 +1444,7 @@ document.addEventListener('change', async e => {
   else if (k === 'alb') { const b = el.dataset.k; alerts.brands = el.checked ? [...new Set([...alerts.brands, b])] : alerts.brands.filter(x => x !== b); LS.set('bs_alerts', alerts); if (el.checked) push('Siguiendo a ' + BR[b].name, 'Te avisaremos cuando lleguen novedades.'); }
 });
 document.addEventListener('pointerdown', e => {
-  const cv = e.target.closest('#tcv'); if (!cv) return;
+  const cv = e.target.closest('#tcv'); if (!cv || FM.ready) return;
   const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * cv.width, y = (e.clientY - r.top) / r.height * cv.height;
   if (T.mode === 'Labios') T.lips = { x, y };
   else if (T.mode === 'Mejillas') T.cheeks = T.cheeks.length >= 2 ? [{ x, y }] : [...T.cheeks, { x, y }];
