@@ -713,7 +713,7 @@ function doPost(e) {
   return ContentService.createTextOutput('ok');
 }`;
 const aSheets = () => `<div class="box"><h3>Conectar con Google Sheets</h3>
-<p class="mut">Se activa cuando la web esté publicada en tu propio dominio. Cada pago confirmado agrega una fila con nombre, celular, fecha y hora, productos, monto y comprobante, y te llega un correo a tu Gmail.</p>
+${CFG.gsheet ? '<p style="background:rgba(31,157,85,.1);border:1px solid rgba(31,157,85,.4);color:#17723f;padding:12px 14px;border-radius:14px;font-weight:700;margin:10px 0">✓ Conectado. Cada pedido de tus clientas se anota en tu hoja “Pedidos” y te llega un correo a tu Gmail.</p>' : ''}<p class="mut">Cada pedido agrega una fila con código, nombre, celular, fecha y hora, productos, monto y comprobante.</p>
 <ol class="sm" style="padding-left:18px;line-height:1.8"><li>Crea una hoja nueva en Google Sheets.</li><li>Ve a <b>Extensiones › Apps Script</b>, borra lo que haya y pega el código de abajo.</li><li>Toca <b>Implementar › Nueva implementación › Aplicación web</b>. Ejecutar como: <b>Yo</b>. Acceso: <b>Cualquier persona</b>.</li><li>Autoriza los permisos y copia la URL que termina en <b>/exec</b>.</li><li>Pégala aquí abajo y guarda.</li></ol>
 <label class="sm" style="font-weight:700">URL de la aplicación web<input id="s_gs" value="${esc(CFG.gsheet)}" placeholder="https://script.google.com/macros/s/…/exec" style="margin-top:6px"></label>
 <button class="btn" data-act="savegs" style="margin-top:12px">Guardar URL</button></div>
