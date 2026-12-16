@@ -619,7 +619,10 @@ async function confirmOrder() {
   if (db) { try { await db.doc('orders/' + code).set(o); synced = true; } catch (e) {} }
   o.synced = synced;
   if (CFG.gsheet && /^https:\/\/script\.google\.com\//.test(CFG.gsheet)) {
-    await sendSheet({ ...o, proofs: (ck.proofs || []).map(p => p.data) });
+    const body = { ...o, proofs: (ck.proofs || []).map(p => p.data) };
+    addPending(body);
+    await sendSheet(body);
+    setTimeout(flushPending, 20000);
   }
   const local = { ...o }; if (local.proofData && local.proofData.length > 150000) local.proofData = '';
   myOrders.unshift(local); LS.set('bs_orders', myOrders.slice(0, 40));
@@ -690,6 +693,26 @@ async function syncStore(force) {
   try { const d = await jsonp({ a: 'tienda' }); if (applyStore(d)) { srv.store = 'ok'; softRender(force); } else srv.store = 'old'; }
   catch (e) { srv.store = 'off'; }
 }
+/* pedidos enviados que aún no aparecen en la hoja: se reintentan solos */
+function addPending(b) {
+  const l = LS.get('bs_pend', []).filter(x => x.b.code !== b.code); l.push({ b, n: 0 });
+  try { localStorage.setItem('bs_pend', JSON.stringify(l)); } catch (e) { try { l[l.length - 1].b = { ...b, proofs: [], note: ((b.note || '') + ' [Comprobante enviado, no se pudo reenviar la foto]').trim() }; localStorage.setItem('bs_pend', JSON.stringify(l)); } catch (x) {} }
+}
+let pendBusy = false;
+async function flushPending() {
+  let l = LS.get('bs_pend', []); if (!l.length || pendBusy || !CFG.gsheet) return; pendBusy = true;
+  try {
+    const d = await jsonp({ a: 'estado', codes: l.map(x => x.b.code).join(',') });
+    if (d && d.ok && d.estados) {
+      l = l.filter(x => !d.estados[x.b.code]);
+      for (const x of l) { x.n++; await sendSheet(x.b); }
+      l = l.filter(x => x.n < 8);
+      try { localStorage.setItem('bs_pend', JSON.stringify(l)); } catch (e) {}
+      if (l.length) setTimeout(flushPending, 60000);
+    }
+  } catch (e) {}
+  pendBusy = false;
+}
 async function syncStatuses() {
   const codes = myOrders.map(o => o.code).filter(c => c && !/PRUEBA/.test(c)).slice(0, 30); if (!codes.length) return;
   try {
@@ -734,7 +757,7 @@ async function loadOrders() {
   srv.orders = srv.orders || 'loading'; srv.loading = true; srv.tried = Date.now();
   try {
     const d = await jsonp({ a: 'pedidos', k: akey() });
-    if (d && d.ok && Array.isArray(d.pedidos)) { adminOrders = d.pedidos; srv.orders = 'ok'; srv.ordersAt = Date.now(); }
+    if (d && d.ok && Array.isArray(d.pedidos)) { const nw = adminOrders && srv.orders === 'ok' ? d.pedidos.filter(o => !adminOrders.some(x => x.code === o.code)).length : 0; if (nw) toast(nw === 1 ? '🛍️ ¡Llegó un pedido nuevo!' : `🛍️ ¡Llegaron ${nw} pedidos nuevos!`); adminOrders = d.pedidos; srv.orders = 'ok'; srv.ordersAt = Date.now(); }
     else if (d && d.error === 'clave') srv.orders = 'key';
     else srv.orders = 'old';
   } catch (e) { srv.orders = e && e.message === 'tiempo' ? 'old' : 'off'; }
@@ -753,7 +776,8 @@ function aOrders() {
   const l = f === 'todos' ? all : all.filter(o => o.status === f);
   const pend = all.filter(o => o.status === 'Por verificar');
   const sold = all.filter(o => o.status !== 'Cancelado').reduce((s, o) => s + (+o.toPay || 0), 0), rest = all.filter(o => o.status !== 'Cancelado' && o.status !== 'Entregado').reduce((s, o) => s + (+o.rest || 0), 0);
-  return `<div class="kpis"><div><b>${all.length}</b><span class="sm mut">pedidos</span></div><div><b style="color:var(--red2)">${pend.length}</b><span class="sm mut">por verificar</span></div><div><b>${fmt(sold)}</b><span class="sm mut">cobrado por QR</span></div><div><b>${fmt(rest)}</b><span class="sm mut">saldos por cobrar</span></div></div>
+  const warn = srv.orders === 'old' || srv.orders === 'key' ? `<div class="box" style="border:2px solid #e0a100;background:#fff8e6;margin-bottom:14px"><b>⚠️ Los pedidos de tus clientas todavía no llegan a este panel.</b><p class="sm" style="margin:6px 0 10px">Falta actualizar el código de tu hoja de Google (una sola vez). Sin eso, los pedidos nuevos no se registran aquí.</p><button class="btn" data-act="atab" data-v="conexion">Ver los pasos</button></div>` : '';
+  return `${warn}<div class="kpis"><div><b>${all.length}</b><span class="sm mut">pedidos</span></div><div><b style="color:var(--red2)">${pend.length}</b><span class="sm mut">por verificar</span></div><div><b>${fmt(sold)}</b><span class="sm mut">cobrado por QR</span></div><div><b>${fmt(rest)}</b><span class="sm mut">saldos por cobrar</span></div></div>
 <div class="ofil">${['todos', ...STATES].map(s => `<button class="chip ${f === s ? 'on' : ''}" data-act="ofil" data-v="${s}">${s === 'todos' ? 'Todos' : s}</button>`).join('')}</div>
 ${adminOrders === null && CFG.gsheet ? '<div class="ocards"><div class="ocard sk"></div><div class="ocard sk"></div></div>' : l.length ? `<div class="ocards">${l.map(oCard).join('')}</div>` : `<div class="box"><p style="margin:0">${all.length ? 'No hay pedidos con este estado.' : 'Aún no hay pedidos. Cuando una clienta confirme su pago, aparecerá aquí con su nombre, celular, productos y comprobante.'}</p></div>`}`;
 }
@@ -802,6 +826,11 @@ const GS_CODE = k => `// Beauty Store Bolivia · servidor de pedidos (Google App
 const CLAVE = '${k}';
 const COLS = ['Código','Fecha y hora','Nombre','Celular','Productos','Total Bs','Tipo','Pagó Bs','Saldo Bs','Monto en comprobante','Comprobantes','Estado','Origen','Nota','Datos'];
 
+function autorizar() {
+  // Toca Ejecutar con esta función elegida y acepta los permisos (una sola vez).
+  hoja_(); carpeta_(); MailApp.getRemainingDailyQuota();
+  Logger.log('Listo: permisos aceptados. Ya puedes implementar la nueva versión.');
+}
 function probar() { nuevo_({ code: 'BS-PRUEBA', ts: Date.now(), name: 'Prueba', phone: '70000000', items: [{ qty: 1, name: 'Producto de prueba', opt: 'Tono' }], total: 100, pct: 50, toPay: 50, rest: 50, src: 'Prueba' }); }
 
 function hoja_() {
@@ -885,7 +914,8 @@ function archivo_(dataUrl, nombre) {
 function nuevo_(d) {
   const sh = hoja_();
   if (pedidos_().some(o => o.code === d.code)) return;
-  const links = (d.proofs || []).map((u, i) => archivo_(u, d.code + '-' + (i + 1) + '.jpg')).filter(String);
+  const links = (d.proofs || []).map((u, i) => { try { return archivo_(u, d.code + '-' + (i + 1) + '.jpg'); } catch (x) { return ''; } }).filter(String);
+  if ((d.proofs || []).length && !links.length) d.note = ((d.note || '') + ' [Comprobante no se pudo guardar en Drive: pídeselo por WhatsApp]').trim();
   delete d.proofs; delete d.proofData; d.proofs = links; d.status = 'Por verificar';
   const items = (d.items || []).map(i => i.qty + 'x ' + i.name + ' (' + i.opt + ')').join(', ');
   sh.appendRow([d.code, new Date(d.ts), d.name, "'" + d.phone, items, d.total, d.pct == 50 ? 'Reserva 50%' : 'Compra 100%', d.toPay, d.rest,
@@ -916,6 +946,7 @@ function aConn() {
 <li>Toca <b>Copiar código</b> (abajo).</li>
 <li>Abre tu hoja <b>Pedidos Beauty Store</b> → <b>Extensiones › Apps Script</b>.</li>
 <li>Borra todo, pega el código y guarda 💾.</li>
+<li>Arriba, junto al botón <b>Ejecutar</b>, elige la función <b>autorizar</b> y toca <b>Ejecutar</b>. Acepta los permisos (Revisar permisos → tu cuenta → Configuración avanzada → Ir a … → Permitir).</li>
 <li>Toca <b>Implementar › Administrar implementaciones</b> → el lápiz ✏️ → en <b>Versión</b> elige <b>Nueva versión</b> → <b>Implementar</b>. Si te pide permisos, acéptalos.</li>
 <li>Vuelve aquí y toca <b>Ver pedidos › Actualizar</b>.</li></ol>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px"><button class="btn" data-act="copygs">Copiar código</button><button class="btn dark" data-act="testgs">Enviar pedido de prueba</button></div>
@@ -1682,7 +1713,8 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#chat').c
 $('#yr').textContent = new Date().getFullYear();
 initChat();
 render();
-syncStore(); syncStatuses();
+syncStore(); syncStatuses(); setTimeout(flushPending, 3000);
+setInterval(() => { if (cur() === 'admin' && SS.get('bs_admin') === '1' && (st.atab || 'pedidos') === 'pedidos' && !document.hidden && !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) loadOrders(); }, 20000);
 (async () => {
   try {
     if (!window.claude || !window.claude.use) return;
