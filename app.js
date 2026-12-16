@@ -785,7 +785,7 @@ async function rescueLocal(srvList) {
 }
 function ordersList() {
   const m = new Map();
-  (adminOrders || []).forEach(o => m.set(o.code, o));
+  (adminOrders || []).forEach(o => { if (o.code !== 'BS-PRUEBA-CLAUDE') m.set(o.code, o); });
   if (srv.orders !== 'ok') allOrdersLocal.forEach(o => { if (!m.has(o.code)) m.set(o.code, o); });
   return [...m.values()].sort((a, b) => b.ts - a.ts);
 }
