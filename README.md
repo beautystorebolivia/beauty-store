@@ -2,7 +2,7 @@
 
 Tienda de maquillaje, skincare y perfumes con envíos a toda Bolivia.
 
-Página: https://camilaapaza697-gif.github.io/beauty-store/
+Página: https://beauty-store-bolivia.netlify.app/
 
 - `data.js`: productos y precios
 - `config.js`: ajustes (URL de Google Sheets)
