@@ -528,6 +528,7 @@ const DEPTS = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potos�
 const isLP = d => d === 'La Paz' || d === 'El Alto';
 const shipCost = () => isLP(ck.dept) && ck.ship === 'delivery' ? (+CFG.deliv || 0) : 0;
 const shipName = o => o.ship === 'delivery' ? 'Delivery a domicilio' : o.ship === 'paqueteria' ? (isLP(o.dept) ? 'Dejar en paquetería (La Paz)' : 'Envío por paquetería') : '';
+const mapLink = l => `https://maps.google.com/?q=${l.lat},${l.lng}`;
 const hasBank = () => !!(CFG.bankAcct && CFG.bank);
 const cartTotal = () => cart.reduce((s, c) => PM[c.id] ? s + priceOf(PM[c.id], c.i) * c.q : s, 0);
 function vCart() {
@@ -561,7 +562,8 @@ ${ck.dept ? `<h3 style="margin-top:18px">¿Cómo quieres recibir tu pedido?</h3>
 <label><input type="radio" name="ship" value="delivery" data-act="ship" ${ck.ship === 'delivery' ? 'checked' : ''}><span class="sm" style="font-weight:700">🛵 Delivery a tu domicilio</span><b>+ ${fmt(+CFG.deliv || 0)}</b><span class="xs mut">Te lo llevamos a tu casa o trabajo</span></label>
 <label><input type="radio" name="ship" value="paqueteria" data-act="ship" ${ck.ship === 'paqueteria' ? 'checked' : ''}><span class="sm" style="font-weight:700">📦 Dejar en paquetería</span><b>Sin costo extra</b><span class="xs mut">Lo dejamos en la paquetería y lo recoges</span></label>` : `
 <label><input type="radio" name="ship" value="paqueteria" data-act="ship" ${ck.ship === 'paqueteria' ? 'checked' : ''}><span class="sm" style="font-weight:700">📦 Envío por paquetería a ${esc(ck.dept)}</span><b>Pagas el envío al recoger</b><span class="xs mut">Lo enviamos desde La Paz a tu ciudad</span></label>`}</div>
-${ck.ship === 'delivery' ? `<label class="full" style="display:block;margin-top:12px">Dirección o zona para el delivery<input data-ck="addr" value="${esc(ck.addr)}" placeholder="Ej. Sopocachi, calle Belisario Salinas 123"></label>` : ''}
+${ck.ship === 'delivery' ? `<label class="full" style="display:block;margin-top:12px">Dirección o zona para el delivery<input data-ck="addr" value="${esc(ck.addr)}" placeholder="Ej. Sopocachi, calle Belisario Salinas 123"></label>
+<div class="geo">${ck.loc ? `<span class="geook">📍 Ubicación compartida ✓</span> <a class="lnkb" href="${mapLink(ck.loc)}" target="_blank" rel="noopener">Ver en el mapa</a> · <button class="lnkb" data-act="geo">Actualizar</button> · <button class="lnkb" data-act="geox">Quitar</button>` : `<button class="btn ghost" data-act="geo">📍 Compartir mi ubicación</button><span class="xs mut">Opcional · así el delivery llega más fácil</span>`}</div>` : ''}
 ${ck.ship === 'paqueteria' ? `<label class="full" style="display:block;margin-top:12px">Paquetería de tu preferencia (opcional)<input data-ck="addr" value="${esc(ck.addr)}" placeholder="Ej. Trans Copacabana, Bolivia Bus, la que te quede cerca"></label>` : ''}` : ''}
 <label class="full" style="display:block;margin-top:12px">Nota (opcional)<textarea data-ck="note" rows="2" placeholder="Ej. horario que te conviene">${esc(ck.note)}</textarea></label>
 <button class="btn block" data-act="ck" data-d="1">Continuar</button></div>` : ''}
@@ -586,7 +588,7 @@ ${sc ? `<div class="r" style="display:flex;justify-content:space-between;gap:10p
 }
 function orderText(o) {
   return `Hola Beauty Store, acabo de hacer mi pedido ${o.code}.\nNombre: ${o.name}\nCelular: ${o.phone}\n` + o.items.map(x => `• ${x.qty}× ${x.name} (${x.brand}) · ${x.opt} · ${fmt(x.price * x.qty)}`).join('\n') +
-    (o.shipCost ? `\n• Delivery · ${fmt(o.shipCost)}` : '') + (o.dept ? `\nDepartamento: ${o.dept}\nEntrega: ${shipName(o)}${o.addr ? ' · ' + o.addr : ''}` : '') + (o.method ? `\nPago: ${o.method}` : '') +
+    (o.shipCost ? `\n• Delivery · ${fmt(o.shipCost)}` : '') + (o.dept ? `\nDepartamento: ${o.dept}\nEntrega: ${shipName(o)}${o.addr ? ' · ' + o.addr : ''}${o.loc ? '\nUbicación: ' + mapLink(o.loc) : ''}` : '') + (o.method ? `\nPago: ${o.method}` : '') +
     `\nTotal: ${fmt(o.total)}\n${o.pct === 50 ? `Reserva: pagué el 50% (${fmt(o.toPay)}). Saldo: ${fmt(o.rest)}` : `Pagué el 100% (${fmt(o.toPay)})`}\nYa subí mi comprobante. ¿Coordinamos la entrega?`;
 }
 function vOk(code) {
@@ -597,7 +599,7 @@ function vOk(code) {
 <div class="okthumbs">${o.items.map(x => { const p = PM[x.id]; const u = p && imgFor(p); return u ? `<img src="${esc(u)}" alt="${esc(x.name)}">` : ''; }).join('')}</div>
 <p class="sm mut" style="margin:14px 0 2px">Tu código de pedido</p><p class="code">${esc(o.code)}</p>
 <div class="box" style="text-align:left">${o.items.map(x => `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>${x.qty}× ${esc(x.name)} · ${esc(x.opt)}</span><b>${fmt(x.price * x.qty)}</b></div>`).join('')}
-${o.shipCost ? `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>🛵 Delivery</span><b>${fmt(o.shipCost)}</b></div>` : ''}${o.dept ? `<div class="sm mut" style="padding:4px 0">📍 ${esc(o.dept)} · ${esc(shipName(o))}${o.addr ? ' · ' + esc(o.addr) : ''}${o.method ? ' · Pago: ' + esc(o.method) : ''}</div>` : ''}
+${o.shipCost ? `<div style="display:flex;justify-content:space-between;gap:10px;padding:4px 0"><span>🛵 Delivery</span><b>${fmt(o.shipCost)}</b></div>` : ''}${o.dept ? `<div class="sm mut" style="padding:4px 0">📍 ${esc(o.dept)} · ${esc(shipName(o))}${o.addr ? ' · ' + esc(o.addr) : ''}${o.loc ? ' · ubicación compartida ✓' : ''}${o.method ? ' · Pago: ' + esc(o.method) : ''}</div>` : ''}
 <div style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"><div style="display:flex;justify-content:space-between"><span>Pagado ${o.pct === 50 ? '(50%)' : '(100%)'}</span><b>${fmt(o.toPay)}</b></div>${o.rest ? `<div style="display:flex;justify-content:space-between"><span>Saldo al recibir</span><b>${fmt(o.rest)}</b></div>` : ''}<div class="sm mut" style="margin-top:6px">Estado: Por verificar · ${esc(o.date)}</div></div></div>
 <a class="btn wa block" href="${waLink(orderText(o))}" target="_blank" rel="noopener">${IC.wa}Enviar mi pedido por WhatsApp para coordinar la entrega</a>
 <a class="btn ghost block" style="margin-top:10px" href="${inApp ? '#app-perfil' : '#mispedidos'}">Ver mis pedidos</a></div></div>`;
@@ -640,7 +642,7 @@ async function confirmOrder() {
   const o = { code, ts: now.getTime(), date: now.toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }), name: ck.name.trim(), phone: ck.phone.trim(), note: ck.note.trim(), pct: ck.pct,
     items: cart.map(c => { const p = PM[c.id]; return { id: p.id, name: p.name, brand: BR[p.brand].name, opt: p.opts[c.i].n, qty: c.q, price: priceOf(p, c.i), res: !!c.res }; }),
     total: t, toPay: pay, rest: t - pay, status: 'Por verificar', src: inApp ? 'App' : 'Web', proof: '', proofData: '',
-    dept: ck.dept, ship: ck.ship, addr: (ck.addr || '').trim(), shipCost: sc, method: ck.meth === 'banco' ? 'Transferencia bancaria' : 'QR' };
+    dept: ck.dept, ship: ck.ship, addr: (ck.addr || '').trim(), loc: ck.ship === 'delivery' && ck.loc ? ck.loc : null, shipCost: sc, method: ck.meth === 'banco' ? 'Transferencia bancaria' : 'QR' };
   profile = { name: o.name, phone: o.phone, dept: o.dept }; LS.set('bs_profile', profile);
   const btn = document.querySelector('[data-act=confirm]'); if (btn) { btn.disabled = true; btn.textContent = 'Enviando…'; }
   let synced = false;
@@ -828,7 +830,7 @@ function oCard(o) {
   return `<article class="ocard st-${norm(o.status || '').replace(/\s+/g, '-')}">
 <div class="oh"><div><b>${esc(o.code)}</b><small>${esc(o.date || '')} · ${esc(o.src || '')}</small></div><span class="motag ${o.pct == 50 ? 'res' : 'buy'}">${o.pct == 50 ? 'Reserva 50%' : 'Compra 100%'}</span></div>
 <div class="ocl"><b>${esc(o.name)}</b><a href="https://wa.me/591${esc(ph)}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" class="owa">${IC.wa} ${esc(o.phone)}</a>${o.note ? `<small>${esc(o.note)}</small>` : ''}</div>
-${o.dept ? `<div class="oship"><span>📍 <b>${esc(o.dept)}</b></span><span>${o.ship === 'delivery' ? '🛵' : '📦'} ${esc(shipName(o))}${+o.shipCost ? ' (+' + fmt(+o.shipCost) + ')' : ''}</span>${o.addr ? `<span>🏠 ${esc(o.addr)}</span>` : ''}<span>${o.method === 'Transferencia bancaria' ? '🏦' : '📱'} ${esc(o.method || 'QR')}</span></div>` : ''}
+${o.dept ? `<div class="oship"><span>📍 <b>${esc(o.dept)}</b></span><span>${o.ship === 'delivery' ? '🛵' : '📦'} ${esc(shipName(o))}${+o.shipCost ? ' (+' + fmt(+o.shipCost) + ')' : ''}</span>${o.addr ? `<span>🏠 ${esc(o.addr)}</span>` : ''}${o.loc && o.loc.lat ? `<a class="omap" href="${mapLink(o.loc)}" target="_blank" rel="noopener">🗺️ Ver ubicación en el mapa</a>` : ''}<span>${o.method === 'Transferencia bancaria' ? '🏦' : '📱'} ${esc(o.method || 'QR')}</span></div>` : ''}
 <div class="oit">${(o.items || []).map(x => { const p = PM[x.id]; const u = p && imgFor(p); return `<div>${u ? `<img src="${esc(u)}" alt="">` : '<span class="ph"></span>'}<span>${esc(x.qty)}× ${esc(x.name)}<small>${esc(x.opt || '')}</small></span></div>`; }).join('')}</div>
 <div class="omn"><div><span>Total</span><b>${fmt(+o.total || 0)}</b></div><div><span>Pagó (Bs)</span><input class="opaid" type="number" min="0" step="1" inputmode="numeric" value="${esc(String(need))}" data-in="opaid" data-code="${esc(o.code)}" data-total="${esc(String(+o.total || 0))}" aria-label="Cuánto pagó"></div><div><span>Saldo</span><b data-saldo="${esc(o.code)}">${fmt(Math.max(0, (+o.total || 0) - need))}</b></div></div>
 <small class="xs mut ohint">Mira el comprobante. ¿Pagó otro monto? Corrige "Pagó" y el saldo se calcula solo; tu clienta lo ve en Mis pedidos.</small>
@@ -1709,6 +1711,15 @@ document.addEventListener('click', async e => {
     }
     case 'pct': ck.pct = +el.value; softRender(true); break;
     case 'ship': ck.ship = el.value; softRender(true); break;
+    case 'geo': {
+      if (!navigator.geolocation) { toast('Tu celular no permite compartir la ubicación. Escribe tu dirección.'); break; }
+      el.disabled = true; el.textContent = 'Buscando tu ubicación…';
+      navigator.geolocation.getCurrentPosition(p => { ck.loc = { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }; softRender(true); toast('Ubicación guardada'); },
+        () => { el.disabled = false; el.textContent = '📍 Compartir mi ubicación'; toast('No se pudo obtener tu ubicación. Revisa que el permiso de ubicación esté activado o escribe tu dirección.'); },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+      break;
+    }
+    case 'geox': ck.loc = null; softRender(true); break;
     case 'pmeth': ck.meth = el.dataset.v; softRender(true); break;
     case 'copyacct': try { await navigator.clipboard.writeText(String(CFG.bankAcct).replace(/\s/g, '')); toast('Número de cuenta copiado'); } catch (x) { toast(CFG.bankAcct); } break;
     case 'confirm': confirmOrder(); break;
@@ -1746,7 +1757,7 @@ $('#menuBtn').addEventListener('click', () => $('#nav').classList.toggle('open')
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal').classList.remove('open'); });
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.dataset.ck) { ck[el.dataset.ck] = el.value; if (el.dataset.ck === 'dept') { ck.ship = ''; ck.addr = ''; softRender(true); } return; }
+  if (el.dataset.ck) { ck[el.dataset.ck] = el.value; if (el.dataset.ck === 'dept') { ck.ship = ''; ck.addr = ''; ck.loc = null; softRender(true); } return; }
   const k = el.dataset.in;
   if (k === 'q') { st.f.q = el.value; fillCatalog(); }
   else if (k === 'tinten') { T.inten = +el.value; if (T.photo || T.live) drawTry(); else { const b = $('#tbox svg'); if (b) { const p = PM[T.pid], c = p.opts[T.i].hex; b.outerHTML = faceSVG(T.mode === 'Labios' && !T.before ? c : null, T.mode === 'Mejillas' && !T.before ? c : null, T.mode === 'Base' && !T.before ? c : null, T.inten); } } }
